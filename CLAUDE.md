@@ -1,0 +1,31 @@
+# GearFlow API
+
+B2B equipment-rental REST API (NestJS + TypeScript + PostgreSQL 16 + Prisma) with PostgreSQL-enforced
+anti double-booking. Portfolio demo.
+
+## Conventions (mandatory)
+- Everything in English: identifiers, files, routes, columns, code comments, README, Swagger text, error messages.
+- Comments explain *why* only.
+- TypeScript `strict: true`; no explicit `any` in `src/` or `test/` (`@typescript-eslint/no-explicit-any: error`).
+- Domain modules in `src/modules/<domain>/`; cross-cutting code in `src/common/` (guards, decorators, filters, interceptors).
+- Global prefix `/api/v1`; Swagger at `/api/docs`; health at `/api/v1/health`.
+- Global `ValidationPipe` with `whitelist`, `forbidNonWhitelisted`, `transform`.
+- Env vars validated at startup; the app must fail naming the missing variable.
+- Prettier + ESLint. Imperative commit subjects.
+
+## Commands
+- Install: `npm ci`
+- Lint: `npm run lint`
+- Build: `npm run build`
+- Unit tests: `npm test` (subset: `npm test -- <path-or-pattern>`)
+- E2E tests: `npm run test:e2e` (needs the test DB: `docker compose -f docker-compose.test.yml up -d`, Postgres on port 5433)
+- **Check command (full):** `npm run lint && npm run build && npm test && npm run test:e2e`
+- Pre-push: the full check command above (CI runs the same on GitHub Actions).
+
+## Ticket worktrees
+Each ticket worktree needs its own `npm ci`, its own `.env` (copy `.env.example`), and a separate test database
+name or port so parallel tickets don't clash (e.g. set `DATABASE_URL` to a ticket-specific database name).
+
+## Git workflow
+- `main`: released only. `dev`: integration. `epic/<slug>`: epic branch. `ticket/<slug>`: ticket branches.
+- Pull requests are on **GitHub** (`origin`), base `dev`. CI: GitHub Actions `ci.yml`.
