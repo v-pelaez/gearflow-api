@@ -16,6 +16,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CreateRentalDto } from './dto/create-rental.dto';
 import { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
 import { PaginatedRentalsDto, RentalOrderDetailDto } from './dto/rental-response.dto';
+import { ReturnRentalDto } from './dto/return-rental.dto';
 import { RentalsService } from './rentals.service';
 
 @ApiTags('rentals')
@@ -87,5 +88,53 @@ export class RentalsController {
   @ApiConflictResponse({ description: 'Order is past CONFIRMED or already cancelled' })
   cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.rentals.cancel(id, user.id);
+  }
+
+  @Patch(':id/prepare')
+  @Roles('ADMIN', 'WAREHOUSE')
+  @ApiOperation({
+    summary: 'Start preparing a CONFIRMED order',
+    description: 'Every unit must be OPERATIONAL; otherwise 409 naming the serial numbers.',
+  })
+  @ApiOkResponse({ type: RentalOrderDetailDto })
+  @ApiForbiddenResponse({ description: 'Role not allowed' })
+  @ApiNotFoundResponse({ description: 'Rental order not found' })
+  @ApiConflictResponse({
+    description: 'Order is not CONFIRMED, or a unit is not operational (cancel the order)',
+  })
+  prepare(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.rentals.prepare(id, user.id);
+  }
+
+  @Patch(':id/dispatch')
+  @Roles('ADMIN', 'WAREHOUSE')
+  @ApiOperation({ summary: 'Dispatch a PREPARING order and stamp checkedOutAt' })
+  @ApiOkResponse({ type: RentalOrderDetailDto })
+  @ApiForbiddenResponse({ description: 'Role not allowed' })
+  @ApiNotFoundResponse({ description: 'Rental order not found' })
+  @ApiConflictResponse({ description: 'Order is not PREPARING' })
+  dispatch(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.rentals.dispatch(id, user.id);
+  }
+
+  @Patch(':id/return')
+  @Roles('ADMIN', 'WAREHOUSE')
+  @ApiOperation({
+    summary: 'Return a DISPATCHED order with the condition of every unit',
+    description:
+      'Stamps checkedInAt and stores each condition. Units needing maintenance (DAMAGED, or a model ' +
+      'with maintenanceDays > 0) move to IN_MAINTENANCE and get an OPEN maintenance log. Atomic.',
+  })
+  @ApiOkResponse({ type: RentalOrderDetailDto })
+  @ApiBadRequestResponse({ description: 'items do not cover exactly the units of the order' })
+  @ApiForbiddenResponse({ description: 'Role not allowed' })
+  @ApiNotFoundResponse({ description: 'Rental order not found' })
+  @ApiConflictResponse({ description: 'Order is not DISPATCHED' })
+  returnOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReturnRentalDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.rentals.returnOrder(id, dto, user.id);
   }
 }
