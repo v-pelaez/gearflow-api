@@ -7,3 +7,4 @@ coverage/
 .mockups/
 *.log
 .DS_Store
+*.tsbuildinfo
