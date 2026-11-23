@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { paginate } from '../../common/pagination';
 import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import type { ListAuditLogsQueryDto } from './dto/list-audit-logs-query.dto';
 
 export interface AuditRecordInput {
   entityType: string;
@@ -13,6 +16,8 @@ export interface AuditRecordInput {
 
 @Injectable()
 export class AuditService {
+  constructor(private readonly prisma: PrismaService) {}
+
   /**
    * Writes through the caller's transaction client, never its own connection, so the audit
    * row commits or rolls back together with the change it describes.
@@ -29,5 +34,23 @@ export class AuditService {
         metadata: input.metadata ?? {},
       },
     });
+  }
+
+  list(query: ListAuditLogsQueryDto) {
+    const where: Prisma.AuditLogWhereInput = {
+      ...(query.entityType && { entityType: query.entityType }),
+      ...(query.entityId && { entityId: query.entityId }),
+    };
+    return paginate(
+      query,
+      ({ skip, take }) =>
+        this.prisma.auditLog.findMany({
+          where,
+          skip,
+          take,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      () => this.prisma.auditLog.count({ where }),
+    );
   }
 }

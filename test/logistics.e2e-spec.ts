@@ -1,13 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import * as argon2 from 'argon2';
 import request from 'supertest';
 import type { UserRole } from '../src/generated/prisma/enums';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetThrottler } from './utils/app';
 import { truncateAll } from './utils/db';
+import { API, createUserToken, todayUtc } from './utils/fixtures';
 
-const API = '/api/v1';
-const PASSWORD = 'correct-horse-battery';
 const DAY_MS = 86_400_000;
 
 describe('Rentals logistics', () => {
@@ -27,12 +25,7 @@ describe('Rentals logistics', () => {
     http().patch(`${API}/rentals/${id}/return`).set(auth('WAREHOUSE')).send({ items });
 
   const createUser = async (role: UserRole) => {
-    const email = `${role.toLowerCase()}@gearflow.test`;
-    await prisma.user.create({
-      data: { email, passwordHash: await argon2.hash(PASSWORD), role },
-    });
-    const res = await http().post(`${API}/auth/login`).send({ email, password: PASSWORD });
-    tokens[role] = (res.body as { accessToken: string }).accessToken;
+    tokens[role] = await createUserToken(app, prisma, role);
   };
 
   const model = (sku: string, maintenanceDays: number) =>
@@ -59,11 +52,6 @@ describe('Rentals logistics', () => {
         orderBy: { createdAt: 'asc' },
       })
     ).map((a) => a.action);
-
-  const todayUtc = () => {
-    const now = new Date();
-    return new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
-  };
 
   beforeAll(async () => {
     app = await createTestApp();
