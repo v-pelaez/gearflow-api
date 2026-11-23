@@ -23,6 +23,9 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
+      # Seeds demo data on first start and whenever it is older than 12h; reset externally via POST /demo/reset.
+      DEMO_MODE: 'true'
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-change-me-demo-reset-token}
       DATABASE_URL: postgresql://gearflow:gearflow@postgres:5432/gearflow
     ports:
       - '${PORT:-3000}:3000'
