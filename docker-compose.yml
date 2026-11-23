@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gearflow
+      POSTGRES_PASSWORD: gearflow
+      POSTGRES_DB: gearflow
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gearflow -d gearflow']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://gearflow:gearflow@postgres:5432/gearflow
+    ports:
+      - '${PORT:-3000}:3000'
+    # T2 replaces `npm run migrate` with `npx prisma migrate deploy`.
+    command: sh -c "npm run migrate && node dist/main"
+
+volumes:
+  pgdata:

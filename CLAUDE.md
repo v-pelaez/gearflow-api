@@ -1,5 +1,7 @@
 # GearFlow API
 
+Stack: Node 22, NestJS, TypeScript (strict), Zod env validation, Jest, ESLint (flat) + Prettier, Docker.
+
 B2B equipment-rental REST API (NestJS + TypeScript + PostgreSQL 16 + Prisma) with PostgreSQL-enforced
 anti double-booking. Portfolio demo.
 
@@ -11,7 +13,8 @@ anti double-booking. Portfolio demo.
 - Global prefix `/api/v1`; Swagger at `/api/docs`; health at `/api/v1/health`.
 - Global `ValidationPipe` with `whitelist`, `forbidNonWhitelisted`, `transform`.
 - Env vars validated at startup; the app must fail naming the missing variable.
-- Prettier + ESLint. Imperative commit subjects.
+- Env access goes through `AppConfigService` (typed); never read `process.env` outside `src/config/`.
+- Prettier + ESLint; `npm run format` before committing. Imperative commit subjects.
 
 ## Commands
 - Install: `npm ci`
