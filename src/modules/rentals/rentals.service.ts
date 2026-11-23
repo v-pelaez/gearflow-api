@@ -9,10 +9,15 @@ import { Prisma } from '../../generated/prisma/client';
 import type { RentalOrderStatus } from '../../generated/prisma/enums';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { computeBlockedRange } from './domain/booking-range';
+import {
+  computeBlockedRange,
+  computeExpectedEndAt,
+  requiresMaintenance,
+} from './domain/booking-range';
 import { assertTransition, InvalidTransitionError } from './domain/rental-transitions';
 import type { CreateRentalDto } from './dto/create-rental.dto';
 import type { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
+import type { ReturnRentalDto } from './dto/return-rental.dto';
 
 const ENTITY_TYPE = 'RentalOrder';
 
@@ -206,6 +211,119 @@ export class RentalsService {
           where: { rentalOrderId: order.id },
           data: { isActive: false },
         });
+      },
+    });
+  }
+
+  prepare(orderId: string, actorId: string) {
+    return this.transition({
+      orderId,
+      to: 'PREPARING',
+      actorId,
+      action: 'PREPARING',
+      apply: ({ order }) => {
+        // Known limitation: a maintenance that overruns its expected end is only
+        // detected here, as a 409, instead of being prevented at confirmation.
+        const blocked = order.items.filter((i) => i.equipmentUnit.status !== 'OPERATIONAL');
+        if (blocked.length > 0) {
+          const serials = blocked.map((i) => i.equipmentUnit.serialNumber).join(', ');
+          throw new ConflictException(
+            `Units not operational: ${serials}. Cancel the order and rebook with other units.`,
+          );
+        }
+        return Promise.resolve();
+      },
+    });
+  }
+
+  dispatch(orderId: string, actorId: string) {
+    return this.transition({
+      orderId,
+      to: 'DISPATCHED',
+      actorId,
+      action: 'DISPATCHED',
+      apply: async ({ tx, order }) => {
+        await tx.rentalOrder.update({
+          where: { id: order.id },
+          data: { checkedOutAt: new Date() },
+        });
+      },
+    });
+  }
+
+  returnOrder(orderId: string, dto: ReturnRentalDto, actorId: string) {
+    return this.transition({
+      orderId,
+      to: 'RETURNED',
+      actorId,
+      action: 'RETURNED',
+      apply: async ({ tx, order }) => {
+        const conditions = new Map(dto.items.map((i) => [i.unitId, i.returnCondition]));
+        const expected = new Set(order.items.map((i) => i.equipmentUnitId));
+        const extra = [...conditions.keys()].filter((id) => !expected.has(id));
+        const missing = [...expected].filter((id) => !conditions.has(id));
+        if (conditions.size !== dto.items.length || extra.length > 0 || missing.length > 0) {
+          throw new BadRequestException(
+            'items must cover exactly the units of the order, once each' +
+              (missing.length > 0 ? `; missing: ${missing.join(', ')}` : '') +
+              (extra.length > 0 ? `; unexpected: ${extra.join(', ')}` : ''),
+          );
+        }
+
+        const now = new Date();
+        const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+        await tx.rentalOrder.update({ where: { id: order.id }, data: { checkedInAt: now } });
+        for (const item of order.items) {
+          const condition = conditions.get(item.equipmentUnitId)!;
+          await tx.rentalOrderItem.update({
+            where: { id: item.id },
+            data: { returnCondition: condition },
+          });
+          const maintenanceDays = item.equipmentUnit.model.maintenanceDays;
+          if (!requiresMaintenance(maintenanceDays, condition)) continue;
+
+          const expectedEndAt = computeExpectedEndAt(
+            condition,
+            item.blockedUntil,
+            today,
+            maintenanceDays,
+          );
+          await tx.equipmentUnit.update({
+            where: { id: item.equipmentUnitId },
+            data: { status: 'IN_MAINTENANCE' },
+          });
+          const log = await tx.maintenanceLog.create({
+            data: {
+              equipmentUnitId: item.equipmentUnitId,
+              rentalOrderId: order.id,
+              status: 'OPEN',
+              startedAt: today,
+              expectedEndAt,
+            },
+          });
+          await this.audit.record(tx, {
+            entityType: 'EquipmentUnit',
+            entityId: item.equipmentUnitId,
+            action: 'STATUS_CHANGED',
+            previousState: { status: item.equipmentUnit.status },
+            newState: { status: 'IN_MAINTENANCE' },
+            performedById: actorId,
+            metadata: { rentalOrderId: order.id, returnCondition: condition },
+          });
+          await this.audit.record(tx, {
+            entityType: 'MaintenanceLog',
+            entityId: log.id,
+            action: 'OPENED',
+            newState: {
+              status: 'OPEN',
+              equipmentUnitId: item.equipmentUnitId,
+              rentalOrderId: order.id,
+              startedAt: isoDate(today),
+              expectedEndAt: isoDate(expectedEndAt),
+            },
+            performedById: actorId,
+          });
+        }
       },
     });
   }
