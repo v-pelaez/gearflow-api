@@ -1,0 +1,80 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { DEMO_PASSWORD, DEMO_USER_EMAILS } from '../src/modules/demo/demo-seed';
+
+const API = '/api/v1';
+
+interface OpenApiDoc {
+  info: { description?: string };
+  paths: Record<string, Record<string, { tags?: string[]; summary?: string }>>;
+}
+
+const EXPECTED_ROUTES: [string, string][] = [
+  ['get', '/health'],
+  ['post', '/auth/login'],
+  ['post', '/auth/refresh'],
+  ['post', '/auth/logout'],
+  ['get', '/models'],
+  ['post', '/models'],
+  ['get', '/clients'],
+  ['post', '/clients'],
+  ['patch', '/clients/{id}'],
+  ['get', '/units'],
+  ['get', '/units/availability'],
+  ['post', '/units'],
+  ['patch', '/units/{id}/retire'],
+  ['get', '/rentals'],
+  ['get', '/rentals/{id}'],
+  ['post', '/rentals'],
+  ['patch', '/rentals/{id}/confirm'],
+  ['patch', '/rentals/{id}/cancel'],
+  ['patch', '/rentals/{id}/prepare'],
+  ['patch', '/rentals/{id}/dispatch'],
+  ['patch', '/rentals/{id}/return'],
+  ['get', '/maintenance'],
+  ['get', '/maintenance/{id}'],
+  ['patch', '/maintenance/{id}/complete'],
+  ['get', '/audit-logs'],
+  ['post', '/demo/reset'],
+];
+
+describe('Swagger document', () => {
+  let app: NestExpressApplication;
+  let doc: OpenApiDoc;
+
+  beforeAll(async () => {
+    // The demo module is chosen when app.module is first evaluated, so set env before importing.
+    process.env['DEMO_MODE'] = 'true';
+    process.env['DEMO_RESET_TOKEN'] = 'swagger-test-reset-token';
+    const { createTestApp } = await import('./utils/app');
+    app = await createTestApp();
+    const res = await request(app.getHttpServer()).get('/api/docs-json');
+    expect(res.status).toBe(200);
+    doc = res.body as OpenApiDoc;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it.each(EXPECTED_ROUTES)('documents %s %s with a tag and a summary', (method, path) => {
+    const operation = doc.paths[`${API}${path}`]?.[method];
+    expect(operation).toBeDefined();
+    expect(operation?.tags?.length).toBeGreaterThan(0);
+    expect(operation?.summary).toBeTruthy();
+  });
+
+  it('documents no route beyond the expected ones', () => {
+    const documented = Object.entries(doc.paths).flatMap(([path, ops]) =>
+      Object.keys(ops).map((method) => `${method} ${path.slice(API.length)}`),
+    );
+    expect(documented.sort()).toEqual(EXPECTED_ROUTES.map(([m, p]) => `${m} ${p}`).sort());
+  });
+
+  it('shows the demo credentials and the guided flow in the description', () => {
+    const description = doc.info.description ?? '';
+    for (const email of DEMO_USER_EMAILS) expect(description).toContain(email);
+    expect(description).toContain(DEMO_PASSWORD);
+    expect(description).toContain('409');
+  });
+});

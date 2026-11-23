@@ -1,0 +1,211 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  WAREHOUSE
+  TECHNICIAN
+
+  @@map("user_role")
+}
+
+enum UnitStatus {
+  OPERATIONAL
+  IN_MAINTENANCE
+  RETIRED
+
+  @@map("unit_status")
+}
+
+enum RentalOrderStatus {
+  DRAFT
+  CONFIRMED
+  PREPARING
+  DISPATCHED
+  RETURNED
+  CANCELLED
+
+  @@map("rental_order_status")
+}
+
+enum ReturnCondition {
+  OK
+  DAMAGED
+
+  @@map("return_condition")
+}
+
+enum MaintenanceStatus {
+  OPEN
+  COMPLETED
+
+  @@map("maintenance_status")
+}
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens   RefreshToken[]
+  rentalOrders    RentalOrder[]
+  maintenanceLogs MaintenanceLog[]
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model Client {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  companyName  String   @map("company_name")
+  taxId        String   @unique @map("tax_id")
+  contactEmail String   @map("contact_email")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  rentalOrders RentalOrder[]
+
+  @@map("clients")
+}
+
+model EquipmentModel {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  sku             String   @unique
+  name            String
+  category        String
+  maintenanceDays Int      @map("maintenance_days")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  units EquipmentUnit[]
+
+  @@map("equipment_models")
+}
+
+model EquipmentUnit {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  modelId      String     @map("model_id") @db.Uuid
+  serialNumber String     @unique @map("serial_number")
+  status       UnitStatus @default(OPERATIONAL)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  model            EquipmentModel    @relation(fields: [modelId], references: [id])
+  rentalOrderItems RentalOrderItem[]
+  maintenanceLogs  MaintenanceLog[]
+
+  @@index([modelId])
+  @@map("equipment_units")
+}
+
+model RentalOrder {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  clientId     String            @map("client_id") @db.Uuid
+  startDate    DateTime          @map("start_date") @db.Date
+  endDate      DateTime          @map("end_date") @db.Date
+  status       RentalOrderStatus @default(DRAFT)
+  createdById  String            @map("created_by_id") @db.Uuid
+  checkedOutAt DateTime?         @map("checked_out_at") @db.Timestamptz(3)
+  checkedInAt  DateTime?         @map("checked_in_at") @db.Timestamptz(3)
+  notes        String?
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client          Client            @relation(fields: [clientId], references: [id])
+  createdBy       User              @relation(fields: [createdById], references: [id])
+  items           RentalOrderItem[]
+  maintenanceLogs MaintenanceLog[]
+
+  @@index([clientId])
+  @@index([status])
+  @@map("rental_orders")
+}
+
+model RentalOrderItem {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  rentalOrderId   String           @map("rental_order_id") @db.Uuid
+  equipmentUnitId String           @map("equipment_unit_id") @db.Uuid
+  blockedFrom     DateTime         @map("blocked_from") @db.Date
+  blockedUntil    DateTime         @map("blocked_until") @db.Date
+  isActive        Boolean          @default(true) @map("is_active")
+  returnCondition ReturnCondition? @map("return_condition")
+
+  rentalOrder   RentalOrder   @relation(fields: [rentalOrderId], references: [id], onDelete: Cascade)
+  equipmentUnit EquipmentUnit @relation(fields: [equipmentUnitId], references: [id])
+
+  @@unique([rentalOrderId, equipmentUnitId])
+  @@index([equipmentUnitId])
+  @@map("rental_order_items")
+}
+
+model MaintenanceLog {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  equipmentUnitId String            @map("equipment_unit_id") @db.Uuid
+  rentalOrderId   String?           @map("rental_order_id") @db.Uuid
+  status          MaintenanceStatus @default(OPEN)
+  startedAt       DateTime          @map("started_at") @db.Date
+  expectedEndAt   DateTime          @map("expected_end_at") @db.Date
+  completedAt     DateTime?         @map("completed_at") @db.Timestamptz(3)
+  performedById   String?           @map("performed_by_id") @db.Uuid
+  notes           String?
+
+  equipmentUnit EquipmentUnit @relation(fields: [equipmentUnitId], references: [id])
+  rentalOrder   RentalOrder?  @relation(fields: [rentalOrderId], references: [id])
+  performedBy   User?         @relation(fields: [performedById], references: [id])
+
+  @@index([equipmentUnitId])
+  @@map("maintenance_logs")
+}
+
+/// Insert-only: rows are never updated or deleted by the application.
+model AuditLog {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  entityType    String   @map("entity_type")
+  entityId      String   @map("entity_id")
+  action        String
+  previousState Json?    @map("previous_state") @db.JsonB
+  newState      Json?    @map("new_state") @db.JsonB
+  performedById String?  @map("performed_by_id") @db.Uuid
+  metadata      Json     @default("{}") @db.JsonB
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  performedBy User? @relation(fields: [performedById], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+/// Single-row table; the fixed id plus a CHECK in SQL enforces one row.
+model DemoState {
+  id          Int      @id @default(1)
+  lastResetAt DateTime @default(now()) @map("last_reset_at") @db.Timestamptz(3)
+
+  @@map("demo_state")
+}
