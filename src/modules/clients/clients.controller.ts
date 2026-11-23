@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -40,6 +41,7 @@ export class ClientsController {
   @Post()
   @ApiOperation({ summary: 'Create a client (roles: ADMIN, MANAGER)' })
   @ApiCreatedResponse({ type: ClientResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
   @ApiConflictResponse({ description: 'A client with this taxId already exists' })
   create(@Body() dto: CreateClientDto): Promise<ClientResponseDto> {
     return this.clients.create(dto);
@@ -51,6 +53,7 @@ export class ClientsController {
     description: 'Partial update of companyName, contactEmail and isActive.',
   })
   @ApiOkResponse({ type: ClientResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid id or payload' })
   @ApiNotFoundResponse({ description: 'Client not found' })
   update(
     @Param('id', ParseUUIDPipe) id: string,

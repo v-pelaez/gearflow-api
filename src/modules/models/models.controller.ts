@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
@@ -29,6 +30,7 @@ export class ModelsController {
     description: 'Paginated; filter by exact `category` and by `search` on name or sku.',
   })
   @ApiOkResponse({ type: PaginatedModelsDto })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
   list(@Query() query: ListModelsQueryDto): Promise<PaginatedResult<ModelResponseDto>> {
     return this.models.list(query);
   }
@@ -37,6 +39,7 @@ export class ModelsController {
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({ summary: 'Create an equipment model (roles: ADMIN, MANAGER)' })
   @ApiCreatedResponse({ type: ModelResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
   @ApiConflictResponse({ description: 'A model with this sku already exists' })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
   create(@Body() dto: CreateModelDto): Promise<ModelResponseDto> {

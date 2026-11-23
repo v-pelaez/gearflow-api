@@ -29,7 +29,7 @@ export class RentalsController {
   @Post()
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({
-    summary: 'Create a DRAFT rental order',
+    summary: 'Create a DRAFT rental order (roles: ADMIN, MANAGER)',
     description:
       'Items are created inactive with their blocked range computed ' +
       '(startDate .. endDate + 1 + model maintenanceDays, upper bound exclusive). Nothing is reserved until confirmation.',
@@ -44,15 +44,21 @@ export class RentalsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List rental orders (paginated, filterable)' })
+  @ApiOperation({
+    summary: 'List rental orders, paginated and filterable (any authenticated role)',
+  })
   @ApiOkResponse({ type: PaginatedRentalsDto })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
   list(@Query() query: ListRentalsQueryDto) {
     return this.rentals.list(query);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a rental order with its client, items and unit status' })
+  @ApiOperation({
+    summary: 'Get a rental order with its client, items and unit status (any authenticated role)',
+  })
   @ApiOkResponse({ type: RentalOrderDetailDto })
+  @ApiBadRequestResponse({ description: 'Invalid order id' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.rentals.findOne(id);
@@ -61,7 +67,7 @@ export class RentalsController {
   @Patch(':id/confirm')
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({
-    summary: 'Confirm a DRAFT order and reserve its units',
+    summary: 'Confirm a DRAFT order and reserve its units (roles: ADMIN, MANAGER)',
     description:
       'Atomic: locks the order, recomputes ranges with the current maintenanceDays and activates the items. ' +
       'The database exclusion constraint rejects overlapping bookings of a unit.',
@@ -80,7 +86,7 @@ export class RentalsController {
   @Patch(':id/cancel')
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({
-    summary: 'Cancel a DRAFT or CONFIRMED order and release its dates',
+    summary: 'Cancel a DRAFT or CONFIRMED order and release its dates (roles: ADMIN, MANAGER)',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
@@ -93,7 +99,7 @@ export class RentalsController {
   @Patch(':id/prepare')
   @Roles('ADMIN', 'WAREHOUSE')
   @ApiOperation({
-    summary: 'Start preparing a CONFIRMED order',
+    summary: 'Start preparing a CONFIRMED order (roles: ADMIN, WAREHOUSE)',
     description: 'Every unit must be OPERATIONAL; otherwise 409 naming the serial numbers.',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
@@ -108,7 +114,9 @@ export class RentalsController {
 
   @Patch(':id/dispatch')
   @Roles('ADMIN', 'WAREHOUSE')
-  @ApiOperation({ summary: 'Dispatch a PREPARING order and stamp checkedOutAt' })
+  @ApiOperation({
+    summary: 'Dispatch a PREPARING order and stamp checkedOutAt (roles: ADMIN, WAREHOUSE)',
+  })
   @ApiOkResponse({ type: RentalOrderDetailDto })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
@@ -120,7 +128,7 @@ export class RentalsController {
   @Patch(':id/return')
   @Roles('ADMIN', 'WAREHOUSE')
   @ApiOperation({
-    summary: 'Return a DISPATCHED order with the condition of every unit',
+    summary: 'Return a DISPATCHED order with the condition of every unit (roles: ADMIN, WAREHOUSE)',
     description:
       'Stamps checkedInAt and stores each condition. Units needing maintenance (DAMAGED, or a model ' +
       'with maintenanceDays > 0) move to IN_MAINTENANCE and get an OPEN maintenance log. Atomic.',

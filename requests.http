@@ -1,0 +1,207 @@
+# GearFlow API - full demo flow (VS Code REST Client / compatible with JetBrains HTTP Client basics).
+# Run the requests top to bottom: later ones read tokens and ids from earlier named responses
+# (`# @name x` + `{{x.response.body.$.field}}`, REST Client syntax).
+# Demo data ids are deterministic: client 0000...0200, cameras 0000...0410-0412, tripods 0000...0440-0441.
+
+@baseUrl = http://localhost:3000/api/v1
+@password = GearFlowDemo2026!
+@clientId = 00000000-0000-7000-8000-000000000200
+@cameraUnitId = 00000000-0000-7000-8000-000000000412
+@tripodUnitId = 00000000-0000-7000-8000-000000000441
+@resetToken = change-me-demo-reset-token
+
+### ---------------------------------------------------------------- Health (public)
+GET {{baseUrl}}/health
+
+### ---------------------------------------------------------------- 1. Authentication
+# @name loginManager
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "manager@gearflow.demo", "password": "{{password}}" }
+
+###
+# @name loginWarehouse
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "warehouse@gearflow.demo", "password": "{{password}}" }
+
+###
+# @name loginTechnician
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "technician@gearflow.demo", "password": "{{password}}" }
+
+###
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@gearflow.demo", "password": "{{password}}" }
+
+###
+@manager = {{loginManager.response.body.$.accessToken}}
+@warehouse = {{loginWarehouse.response.body.$.accessToken}}
+@technician = {{loginTechnician.response.body.$.accessToken}}
+@admin = {{loginAdmin.response.body.$.accessToken}}
+
+### Rotate the manager refresh token (the old one stops working)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{loginManager.response.body.$.refreshToken}}" }
+
+### ---------------------------------------------------------------- 2. Catalog and clients
+GET {{baseUrl}}/models?page=1&limit=10
+Authorization: Bearer {{manager}}
+
+###
+POST {{baseUrl}}/models
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "sku": "DRN-HTTP-01", "name": "Camera Drone", "category": "Aerial", "maintenanceDays": 1 }
+
+###
+GET {{baseUrl}}/clients?isActive=true
+Authorization: Bearer {{manager}}
+
+###
+# @name newClient
+POST {{baseUrl}}/clients
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "companyName": "Requests Co", "taxId": "HTTP-TAX-001", "contactEmail": "billing@requests.test" }
+
+###
+PATCH {{baseUrl}}/clients/{{newClient.response.body.$.id}}
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "companyName": "Requests Co Ltd" }
+
+### ---------------------------------------------------------------- Units
+GET {{baseUrl}}/units?page=1&limit=20
+Authorization: Bearer {{manager}}
+
+###
+GET {{baseUrl}}/units/availability?from=2027-06-01&to=2027-06-03
+Authorization: Bearer {{manager}}
+
+###
+# @name newUnit
+POST {{baseUrl}}/units
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "modelId": "00000000-0000-7000-8000-000000000304", "serialNumber": "TRP-FLD-01-HTTP-001" }
+
+###
+# Retire the unit we just created (OPERATIONAL -> RETIRED, audited)
+PATCH {{baseUrl}}/units/{{newUnit.response.body.$.id}}/retire
+Authorization: Bearer {{manager}}
+
+### ---------------------------------------------------------------- 3. Rental flow (manager)
+# @name order
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "clientId": "{{clientId}}", "startDate": "2027-06-01", "endDate": "2027-06-03", "unitIds": ["{{cameraUnitId}}"] }
+
+###
+@orderId = {{order.response.body.$.id}}
+
+GET {{baseUrl}}/rentals?status=DRAFT
+Authorization: Bearer {{manager}}
+
+###
+GET {{baseUrl}}/rentals/{{orderId}}
+Authorization: Bearer {{manager}}
+
+###
+PATCH {{baseUrl}}/rentals/{{orderId}}/confirm
+Authorization: Bearer {{manager}}
+
+### ---------------------------------------------------------------- 4. Warehouse flow
+PATCH {{baseUrl}}/rentals/{{orderId}}/prepare
+Authorization: Bearer {{warehouse}}
+
+###
+PATCH {{baseUrl}}/rentals/{{orderId}}/dispatch
+Authorization: Bearer {{warehouse}}
+
+###
+# The camera model has maintenance days, so the unit moves to IN_MAINTENANCE with an OPEN log.
+PATCH {{baseUrl}}/rentals/{{orderId}}/return
+Authorization: Bearer {{warehouse}}
+Content-Type: application/json
+
+{ "items": [{ "unitId": "{{cameraUnitId}}", "returnCondition": "OK" }] }
+
+### ---------------------------------------------------------------- 5. Maintenance (technician)
+# @name maintenanceList
+GET {{baseUrl}}/maintenance?status=OPEN
+Authorization: Bearer {{technician}}
+
+###
+@maintenanceId = {{maintenanceList.response.body.$.data[0].id}}
+
+GET {{baseUrl}}/maintenance/{{maintenanceId}}
+Authorization: Bearer {{technician}}
+
+###
+PATCH {{baseUrl}}/maintenance/{{maintenanceId}}/complete
+Authorization: Bearer {{technician}}
+Content-Type: application/json
+
+{ "resultingUnitStatus": "OPERATIONAL", "notes": "Cleaned sensor and checked firmware." }
+
+### ---------------------------------------------------------------- Audit (admin)
+GET {{baseUrl}}/audit-logs?page=1&limit=20
+Authorization: Bearer {{admin}}
+
+### ---------------------------------------------------------------- Trigger a 409 (double booking)
+# Two DRAFT orders for the same tripod and overlapping dates: the first confirm works, the second is 409.
+# @name orderA
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "clientId": "{{clientId}}", "startDate": "2027-09-01", "endDate": "2027-09-05", "unitIds": ["{{tripodUnitId}}"] }
+
+###
+# @name orderB
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "clientId": "{{clientId}}", "startDate": "2027-09-03", "endDate": "2027-09-07", "unitIds": ["{{tripodUnitId}}"] }
+
+###
+PATCH {{baseUrl}}/rentals/{{orderA.response.body.$.id}}/confirm
+Authorization: Bearer {{manager}}
+
+###
+# Expected: 409 Conflict
+PATCH {{baseUrl}}/rentals/{{orderB.response.body.$.id}}/confirm
+Authorization: Bearer {{manager}}
+
+###
+# Release the dates again
+PATCH {{baseUrl}}/rentals/{{orderA.response.body.$.id}}/cancel
+Authorization: Bearer {{manager}}
+
+### ---------------------------------------------------------------- Logout and demo reset
+# Revokes this session's refresh token only; the access token stays valid until it expires (max 15 min).
+POST {{baseUrl}}/auth/logout
+Authorization: Bearer {{manager}}
+
+###
+# Only available when DEMO_MODE=true (docker compose sets it)
+POST {{baseUrl}}/demo/reset
+X-Demo-Reset-Token: {{resetToken}}

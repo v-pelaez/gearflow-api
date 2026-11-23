@@ -27,15 +27,22 @@ export class MaintenanceController {
   constructor(private readonly maintenance: MaintenanceService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List maintenance logs with unit and model, paginated' })
+  @ApiOperation({
+    summary:
+      'List maintenance logs with unit and model, paginated (roles: ADMIN, MANAGER, TECHNICIAN)',
+  })
   @ApiOkResponse({ type: MaintenancePageDto })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
   list(@Query() query: ListMaintenanceQueryDto) {
     return this.maintenance.list(query);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a maintenance log with its unit and model' })
+  @ApiOperation({
+    summary: 'Get a maintenance log with its unit and model (roles: ADMIN, MANAGER, TECHNICIAN)',
+  })
   @ApiOkResponse({ type: MaintenanceLogDto })
+  @ApiBadRequestResponse({ description: 'Invalid log id' })
   @ApiNotFoundResponse({ description: 'Maintenance log not found' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.maintenance.findOne(id);
@@ -44,7 +51,7 @@ export class MaintenanceController {
   @Patch(':id/complete')
   @Roles('ADMIN', 'TECHNICIAN')
   @ApiOperation({
-    summary: 'Complete an OPEN maintenance log',
+    summary: 'Complete an OPEN maintenance log (roles: ADMIN, TECHNICIAN)',
     description:
       'Sets the unit to the resulting status. When OPERATIONAL and the log came from a rental, ' +
       "the unit's block on that order is shortened to GREATEST(today, order endDate + 1) " +

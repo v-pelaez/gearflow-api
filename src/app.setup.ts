@@ -1,9 +1,9 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { AppConfigService } from './config/app-config.service';
+import { setupSwagger } from './swagger';
 
 /** Shared by main.ts and the e2e harness so tests exercise the production setup. */
 export function configureApp(app: NestExpressApplication): INestApplication {
@@ -23,11 +23,7 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   });
   app.set('trust proxy', config.get('TRUST_PROXY'));
 
-  const document = SwaggerModule.createDocument(
-    app,
-    new DocumentBuilder().setTitle('GearFlow API').setVersion('0.1.0').addBearerAuth().build(),
-  );
-  SwaggerModule.setup('api/docs', app, document);
+  setupSwagger(app);
 
   return app;
 }
