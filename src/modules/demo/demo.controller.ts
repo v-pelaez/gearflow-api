@@ -1,6 +1,13 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Controller, Headers, HttpCode, Post, UnauthorizedException } from '@nestjs/common';
-import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
@@ -25,8 +32,13 @@ export class DemoController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('reset')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Truncate and re-seed the demo data (token-guarded, demo mode only)' })
+  @ApiOperation({
+    summary: 'Truncate and re-seed the demo data (public, token-guarded, DEMO_MODE only)',
+  })
   @ApiHeader({ name: 'X-Demo-Reset-Token', required: true })
+  @ApiOkResponse({ description: 'Demo data re-seeded; returns the reset timestamp' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid reset token' })
+  @ApiTooManyRequestsResponse({ description: 'Rate limit exceeded' })
   async reset(
     @Headers('x-demo-reset-token') token: string | undefined,
   ): Promise<{ resetAt: string }> {

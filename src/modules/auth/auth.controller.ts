@@ -1,6 +1,8 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -26,6 +28,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in and start a new session (5 requests per minute per IP)' })
   @ApiOkResponse({ type: TokenPairDto })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
   @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
   @ApiTooManyRequestsResponse({ description: 'Login rate limit exceeded' })
   login(@Body() dto: LoginDto): Promise<TokenPairDto> {
@@ -37,6 +40,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate a refresh token: the old one is revoked, a new pair is issued' })
   @ApiOkResponse({ type: TokenPairDto })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
   @ApiUnauthorizedResponse({
     description: 'Refresh token invalid, expired, revoked or already used',
   })
@@ -47,7 +51,8 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Revoke the current session only' })
+  @ApiOperation({ summary: 'Revoke the current session only (any authenticated role)' })
+  @ApiNoContentResponse({ description: 'Session revoked' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
   logout(@CurrentUser() user: AuthUser): Promise<void> {
     return this.auth.logout(user.sessionId, user.id);

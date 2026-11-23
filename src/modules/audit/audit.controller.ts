@@ -1,5 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiForbiddenResponse,
   ApiOkResponse,
@@ -21,8 +22,9 @@ export class AuditController {
 
   @Get()
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Browse audit logs, newest first (ADMIN only)' })
+  @ApiOperation({ summary: 'Browse audit logs, newest first (roles: ADMIN)' })
   @ApiOkResponse({ type: AuditLogPageDto })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
   list(@Query() query: ListAuditLogsQueryDto) {
     return this.audit.list(query);
