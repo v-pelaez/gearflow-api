@@ -8,6 +8,7 @@ import { AppConfigModule } from './config/config.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { RentalsModule } from './modules/rentals/rentals.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AuditModule,
     AuthModule,
     HealthModule,
+    RentalsModule,
   ],
   // Order matters: throttle first, then authenticate, then authorize by role.
   providers: [
