@@ -9,6 +9,7 @@ import { paginate } from '../src/common/pagination';
 import { PaginationQueryDto } from '../src/common/pagination';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { Public } from '../src/common/decorators/public.decorator';
 import { truncateAll } from './utils/db';
 
 class EchoDto {
@@ -17,6 +18,7 @@ class EchoDto {
 }
 
 /** Test-only routes that trigger real database failures through Prisma. */
+@Public()
 @Controller('test-only')
 class ThrowawayController {
   constructor(
