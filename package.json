@@ -10,12 +10,13 @@
   "scripts": {
     "build": "nest build",
     "start": "node dist/main",
-    "migrate": "echo \"No migrations yet (Prisma arrives in T2)\"",
     "start:dev": "nest start --watch",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "lint": "eslint \"{src,test}/**/*.ts\" --max-warnings 0",
     "test": "jest",
-    "test:e2e": "jest --config test/jest-e2e.config.js --passWithNoTests"
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand",
+    "postinstall": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@nestjs/common": "^12.5.0",
@@ -23,9 +24,14 @@
     "@nestjs/core": "^12.5.0",
     "@nestjs/platform-express": "^12.5.0",
     "@nestjs/swagger": "^12.1.2",
+    "@nestjs/terminus": "^12.1.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "dotenv": "^18.0.10",
     "helmet": "^8.3.0",
+    "prisma": "^7.10.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.6.7"

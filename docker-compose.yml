@@ -26,8 +26,7 @@ services:
       DATABASE_URL: postgresql://gearflow:gearflow@postgres:5432/gearflow
     ports:
       - '${PORT:-3000}:3000'
-    # T2 replaces `npm run migrate` with `npx prisma migrate deploy`.
-    command: sh -c "npm run migrate && node dist/main"
+    command: sh -c "npx prisma migrate deploy && node dist/main"
 
 volumes:
   pgdata:
