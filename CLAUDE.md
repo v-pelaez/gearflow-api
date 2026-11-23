@@ -21,7 +21,9 @@ anti double-booking. Portfolio demo.
 - Lint: `npm run lint`
 - Build: `npm run build`
 - Unit tests: `npm test` (subset: `npm test -- <path-or-pattern>`)
-- E2E tests: `npm run test:e2e` (needs the test DB: `docker compose -f docker-compose.test.yml up -d`, Postgres on port 5433)
+- Prisma: `npx prisma migrate deploy` (apply), `npx prisma migrate dev --name <x>` (new migration, dev DB only), `npx prisma generate` (runs on `npm ci`; client output `src/generated/prisma`, git-ignored).
+  Custom SQL (CHECKs, `no_overlapping_active_unit_bookings` EXCLUDE) lives in `prisma/migrations/*_constraints`; Prisma cannot model it, so never drop it when regenerating.
+- E2E tests: `npm run test:e2e` (needs the test DB: `docker compose -f docker-compose.test.yml up -d`, Postgres on port 5433; `TEST_DATABASE_URL` overrides; migrations are applied automatically by the Jest globalSetup; Jest runs with `--experimental-vm-modules` because NestJS 12 is ESM-only)
 - **Check command (full):** `npm run lint && npm run build && npm test && npm run test:e2e`
 - Pre-push: the full check command above (CI runs the same on GitHub Actions).
 
