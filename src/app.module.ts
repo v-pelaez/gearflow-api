@@ -11,6 +11,7 @@ import { ClientsModule } from './modules/clients/clients.module';
 import { HealthModule } from './modules/health/health.module';
 import { UnitsModule } from './modules/units/units.module';
 import { ModelsModule } from './modules/models/models.module';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { RentalsModule } from './modules/rentals/rentals.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -29,6 +30,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ModelsModule,
     ClientsModule,
     RentalsModule,
+    MaintenanceModule,
   ],
   // Order matters: throttle first, then authenticate, then authorize by role.
   providers: [
