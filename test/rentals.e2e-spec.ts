@@ -200,18 +200,28 @@ describe('Rentals', () => {
       expect(await actions(id)).toEqual(['CREATED']);
     });
 
-    it('lets exactly one of two concurrent overlapping confirms win, never a 500', async () => {
-      const a = await draftId('2026-03-01', '2026-03-05');
-      const b = await draftId('2026-03-03', '2026-03-07');
-      const results = await Promise.all([confirm(a), confirm(b)]);
-      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-      const active = await prisma.rentalOrderItem.count({ where: { isActive: true } });
-      expect(active).toBe(1);
-      const loser = results[0]?.status === 409 ? a : b;
-      expect((await prisma.rentalOrder.findUniqueOrThrow({ where: { id: loser } })).status).toBe(
-        'DRAFT',
-      );
-      expect(await actions(loser)).toEqual(['CREATED']);
+    it('lets exactly one of 10 concurrent overlapping confirms win, never a 500', async () => {
+      const N = 10;
+      // Every window overlaps 2026-03-05, so any two of them conflict.
+      const ids: string[] = [];
+      for (let i = 0; i < N; i++) {
+        ids.push(await draftId(`2026-03-0${1 + (i % 5)}`, `2026-03-0${5 + (i % 5)}`));
+      }
+      const results = await Promise.all(ids.map((id) => confirm(id)));
+      const statuses = results.map((r) => r.status);
+      expect(statuses.filter((s) => s >= 500)).toEqual([]);
+      expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+      expect(statuses.filter((s) => s === 409)).toHaveLength(N - 1);
+      expect(
+        await prisma.rentalOrderItem.count({ where: { equipmentUnitId: unitId, isActive: true } }),
+      ).toBe(1);
+      for (const [i, id] of ids.entries()) {
+        if (statuses[i] === 200) continue;
+        expect((await prisma.rentalOrder.findUniqueOrThrow({ where: { id } })).status).toBe(
+          'DRAFT',
+        );
+        expect(await actions(id)).toEqual(['CREATED']);
+      }
     });
 
     it('honours the maintenance buffer: 4..5 conflicts, 6..8 is free', async () => {

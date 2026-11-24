@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GearFlow double-booking playground</title>
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="/demo/styles.css" />
+    <script src="/demo/app.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <span class="logo">
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d="M3 7l9-4 9 4-9 4-9-4z" />
+          <path d="M3 12l9 4 9-4" />
+          <path d="M3 17l9 4 9-4" />
+        </svg>
+        GearFlow
+      </span>
+      <nav class="links" aria-label="Project links">
+        <a href="/api/docs">API docs</a>
+        <a href="https://github.com/v-pelaez/gearflow-api" rel="noopener">GitHub</a>
+      </nav>
+    </header>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Double-booking playground</h1>
+        <p>
+          Send several requests that all try to book the same unit for the same dates at the same
+          moment. Watch the database let exactly one through.
+        </p>
+        <p class="session" id="session">
+          Signed in automatically as manager@gearflow.demo (demo account).
+        </p>
+      </section>
+
+      <section class="card controls" aria-labelledby="ctl-title">
+        <h2 class="visually-hidden" id="ctl-title">Controls</h2>
+        <span class="label" id="n-label">Parallel requests</span>
+        <div class="stepper" role="group" aria-labelledby="n-label">
+          <button type="button" class="step" id="dec" aria-label="Fewer requests">&minus;</button>
+          <output class="value" id="n-value" aria-live="polite">5</output>
+          <button type="button" class="step" id="inc" aria-label="More requests">+</button>
+          <span class="hint">2 to 10</span>
+        </div>
+        <span class="label">Dates (same for all)</span>
+        <div class="dates" id="dates"></div>
+        <button type="button" class="fire" id="fire">Fire 5 parallel confirms</button>
+        <p class="cost" id="cost"></p>
+      </section>
+
+      <section class="card results" aria-labelledby="res-title">
+        <div class="card-head">
+          <h2 id="res-title">Results</h2>
+          <span class="sub" id="res-sub"></span>
+        </div>
+        <div id="results" aria-live="polite"></div>
+      </section>
+
+      <section class="card timeline" aria-labelledby="tl-title">
+        <div class="card-head">
+          <h2 id="tl-title">Playground unit &middot; Sony FX6 #PG-01</h2>
+          <span class="sub">Bookings for the next 30 days</span>
+        </div>
+        <div class="tl-scroll"><div class="tl" id="timeline"></div></div>
+        <div class="legend" id="legend">
+          <span class="key"><i class="swatch booked"></i>Already booked</span>
+          <span class="key"><i class="swatch buffer"></i>Maintenance buffer</span>
+          <span class="key" id="legend-last"
+            ><i class="swatch target"></i>Dates every request asks for</span
+          >
+        </div>
+      </section>
+
+      <section class="card why">
+        <details>
+          <summary>How it works</summary>
+          <p>
+            Every confirmed booking stores a half-open date range per unit. PostgreSQL rejects any
+            overlap with an exclusion constraint, so even simultaneous requests can never
+            double-book. The API maps the violation to 409.
+          </p>
+          <pre><code>ALTER TABLE rental_order_items
+  ADD CONSTRAINT no_overlapping_active_unit_bookings
+  EXCLUDE USING gist (
+    equipment_unit_id WITH =,
+    daterange(blocked_from, blocked_until, '[)') WITH &amp;&amp;
+  ) WHERE (is_active = true);</code></pre>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

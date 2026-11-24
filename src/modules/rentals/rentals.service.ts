@@ -18,6 +18,7 @@ import { assertTransition, InvalidTransitionError } from './domain/rental-transi
 import type { CreateRentalDto } from './dto/create-rental.dto';
 import type { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
 import type { ReturnRentalDto } from './dto/return-rental.dto';
+import type { SwapUnitDto } from './dto/swap-unit.dto';
 
 const ENTITY_TYPE = 'RentalOrder';
 
@@ -31,6 +32,7 @@ const orderWithItems = {
           id: true,
           serialNumber: true,
           status: true,
+          modelId: true,
           model: { select: { maintenanceDays: true } },
         },
       },
@@ -325,6 +327,61 @@ export class RentalsService {
           });
         }
       },
+    });
+  }
+
+  /**
+   * Replaces the unit of one item on a CONFIRMED order. The model is unchanged, so the blocked
+   * range stays valid; the exclusion constraint rejects the swap if the new unit is booked.
+   */
+  swapUnit(orderId: string, itemId: string, dto: SwapUnitDto, actorId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rental_orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new NotFoundException('Rental order not found');
+
+      const order = await tx.rentalOrder.findUniqueOrThrow({
+        where: { id: orderId },
+        include: orderWithItems,
+      });
+      if (order.status !== 'CONFIRMED') {
+        throw new ConflictException(
+          `Only CONFIRMED orders can swap units (order is ${order.status})`,
+        );
+      }
+      const item = order.items.find((i) => i.id === itemId);
+      if (!item) throw new NotFoundException('Item not found in this rental order');
+      if (item.equipmentUnitId === dto.unitId) {
+        throw new BadRequestException('The item already uses this unit');
+      }
+
+      const target = await tx.equipmentUnit.findUnique({ where: { id: dto.unitId } });
+      if (!target) throw new NotFoundException('Equipment unit not found');
+      if (target.modelId !== item.equipmentUnit.modelId) {
+        throw new BadRequestException('The replacement unit must have the same equipment model');
+      }
+      if (target.status !== 'OPERATIONAL') {
+        throw new ConflictException(`Equipment unit is not operational (${target.status})`);
+      }
+
+      await tx.rentalOrderItem.update({
+        where: { id: item.id },
+        data: { equipmentUnitId: target.id },
+      });
+      const updated = await tx.rentalOrder.findUniqueOrThrow({
+        where: { id: orderId },
+        include: orderWithItems,
+      });
+      await this.audit.record(tx, {
+        entityType: ENTITY_TYPE,
+        entityId: orderId,
+        action: 'ITEM_SWAPPED',
+        previousState: this.snapshot(order),
+        newState: this.snapshot(updated),
+        performedById: actorId,
+        metadata: { itemId, fromUnitId: item.equipmentUnitId, toUnitId: target.id },
+      });
+      return this.present(updated);
     });
   }
 

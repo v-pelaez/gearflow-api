@@ -6,4 +6,5 @@ process.env['JWT_ACCESS_SECRET'] ??= 'test-access-secret-at-least-32-characters'
 process.env['JWT_ACCESS_EXPIRES_IN'] ??= '15m';
 process.env['JWT_REFRESH_SECRET'] ??= 'test-refresh-secret-at-least-32-characters';
 process.env['JWT_REFRESH_EXPIRES_IN'] ??= '7d';
+process.env['LOG_LEVEL'] ??= 'silent';
 process.env['CORS_ORIGIN'] ??= 'http://localhost:5173';

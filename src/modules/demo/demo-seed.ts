@@ -27,6 +27,10 @@ function utcToday(): Date {
 
 const day = (base: Date, offset: number): Date => new Date(base.getTime() + offset * DAY_MS);
 
+// Ids of the /demo playground fixtures; public/demo/app.js hardcodes the same values, so keep them in sync.
+export const PLAYGROUND_CLIENT_ID = id(202);
+export const PLAYGROUND_UNIT_ID = id(450);
+
 const MODELS = [
   {
     n: 1,
@@ -59,6 +63,15 @@ const MODELS = [
     category: 'Support',
     maintenanceDays: 3,
     units: 2,
+  },
+  // Its only unit is created separately below, so every playground request contends for it.
+  {
+    n: 5,
+    sku: 'CAM-FX6-01',
+    name: 'Sony FX6',
+    category: 'Cameras',
+    maintenanceDays: 1,
+    units: 0,
   },
 ];
 
@@ -99,6 +112,13 @@ export async function seedDemoData(db: DemoDb): Promise<void> {
         taxId: 'DEMO-TAX-002',
         contactEmail: 'produce@harborfilms.demo',
       },
+      // Owns every playground booking so the page can list them with a single clientId filter.
+      {
+        id: PLAYGROUND_CLIENT_ID,
+        companyName: 'Playground Rentals',
+        taxId: 'DEMO-TAX-PG',
+        contactEmail: 'playground@gearflow.demo',
+      },
     ].map((c) => ({ ...c, createdAt: today, updatedAt: today })),
   });
 
@@ -126,6 +146,16 @@ export async function seedDemoData(db: DemoDb): Promise<void> {
         updatedAt: today,
       })),
     ),
+  });
+
+  await db.equipmentUnit.create({
+    data: {
+      id: PLAYGROUND_UNIT_ID,
+      modelId: id(305),
+      serialNumber: 'PG-01',
+      createdAt: today,
+      updatedAt: today,
+    },
   });
 
   const maintenanceOf = (model: number): number =>
@@ -163,6 +193,23 @@ export async function seedDemoData(db: DemoDb): Promise<void> {
         [1, 1],
         [4, 0],
       ] as [number, number][],
+    },
+    // Playground unit: kept clear of today+10..today+13, the dates the /demo page races for.
+    {
+      n: 4,
+      clientN: 2,
+      status: 'CONFIRMED' as const,
+      start: 3,
+      end: 6,
+      units: [[5, 0]] as [number, number][],
+    },
+    {
+      n: 5,
+      clientN: 2,
+      status: 'CONFIRMED' as const,
+      start: 18,
+      end: 22,
+      units: [[5, 0]] as [number, number][],
     },
   ];
 

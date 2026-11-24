@@ -8,7 +8,10 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { STATUS_CODES } from 'node:http';
+import { REQUEST_ID_HEADER, resolveRequestId } from '../request-id';
 import { mapDatabaseError } from './postgres-error';
+
+const fallbackLogger = new Logger('AllExceptionsFilter');
 
 export interface ErrorBody {
   statusCode: number;
@@ -16,6 +19,7 @@ export interface ErrorBody {
   message: string | string[];
   path: string;
   timestamp: string;
+  requestId: string;
 }
 
 const INTERNAL_MESSAGE = 'Internal server error';
@@ -31,12 +35,18 @@ function httpMessage(exception: HttpException): string | string[] {
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
-  private readonly logger = new Logger(AllExceptionsFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
+
+    // pino-http runs after the body parser, so a body-parser error reaches this filter before
+    // the request has an id or a logger; fall back instead of crashing or answering "undefined".
+    const requestId =
+      request.id !== undefined
+        ? String(request.id)
+        : resolveRequestId(request.headers[REQUEST_ID_HEADER]);
+    if (!response.hasHeader('X-Request-Id')) response.setHeader('X-Request-Id', requestId);
 
     let status: number;
     let message: string | string[];
@@ -52,10 +62,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         // Details stay in the server log; clients only get a generic message.
         status = HttpStatus.INTERNAL_SERVER_ERROR;
         message = INTERNAL_MESSAGE;
-        this.logger.error(
-          `Unhandled exception on ${request.method} ${request.originalUrl}`,
-          exception instanceof Error ? exception.stack : String(exception),
-        );
+        const logMessage = `Unhandled exception on ${request.method} ${request.originalUrl}`;
+        if (request.log) request.log.error({ err: exception }, logMessage);
+        else fallbackLogger.error(`${logMessage} (request ${requestId})`, String(exception));
       }
     }
 
@@ -65,6 +74,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message,
       path: request.originalUrl,
       timestamp: new Date().toISOString(),
+      requestId,
     };
     response.status(status).json(body);
   }

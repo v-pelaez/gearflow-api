@@ -8,6 +8,8 @@
 @clientId = 00000000-0000-7000-8000-000000000200
 @cameraUnitId = 00000000-0000-7000-8000-000000000412
 @tripodUnitId = 00000000-0000-7000-8000-000000000441
+@cameraUnit410 = 00000000-0000-7000-8000-000000000410
+@cameraUnit411 = 00000000-0000-7000-8000-000000000411
 @resetToken = change-me-demo-reset-token
 
 ### ---------------------------------------------------------------- Health (public)
@@ -195,6 +197,87 @@ Authorization: Bearer {{manager}}
 # Release the dates again
 PATCH {{baseUrl}}/rentals/{{orderA.response.body.$.id}}/cancel
 Authorization: Bearer {{manager}}
+
+### ---------------------------------------------------------------- Swap a unit on a CONFIRMED order
+# Remedy for a unit that will not be ready (e.g. overrun maintenance): same model, OPERATIONAL, free for the dates.
+# Cameras 0410-0412 share one model. Order S holds camera 0410; we replace it with 0411.
+# @name swapOrder
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "clientId": "{{clientId}}", "startDate": "2027-11-01", "endDate": "2027-11-03", "unitIds": ["{{cameraUnit410}}"] }
+
+###
+PATCH {{baseUrl}}/rentals/{{swapOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{manager}}
+
+###
+# Success: 200 with the order, the item now points at camera 0411 (audit action ITEM_SWAPPED)
+PATCH {{baseUrl}}/rentals/{{swapOrder.response.body.$.id}}/items/{{swapOrder.response.body.$.items[0].id}}/swap
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "unitId": "{{cameraUnit411}}" }
+
+###
+# Camera 0410 is free again; book it for the same dates with another order...
+# @name blockerOrder
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "clientId": "{{clientId}}", "startDate": "2027-11-02", "endDate": "2027-11-04", "unitIds": ["{{cameraUnit410}}"] }
+
+###
+PATCH {{baseUrl}}/rentals/{{blockerOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{manager}}
+
+###
+# ...so swapping order S back to 0410 overlaps it. Expected: 409 Conflict (EXCLUDE constraint)
+PATCH {{baseUrl}}/rentals/{{swapOrder.response.body.$.id}}/items/{{swapOrder.response.body.$.items[0].id}}/swap
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+
+{ "unitId": "{{cameraUnit410}}" }
+
+###
+# Release the dates again
+PATCH {{baseUrl}}/rentals/{{blockerOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{manager}}
+
+###
+PATCH {{baseUrl}}/rentals/{{swapOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{manager}}
+
+### ---------------------------------------------------------------- Idempotency-Key (POST /rentals only)
+# Keys are scoped per user and live 24 h: to re-run this block within 24 h, change the key below.
+# First call creates a DRAFT order (201).
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+Idempotency-Key: requests-http-demo-1
+
+{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "unitIds": ["{{tripodUnitId}}"] }
+
+###
+# Replay: same key and same body returns the stored response with the header `Idempotent-Replayed: true`
+# and no second order.
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+Idempotency-Key: requests-http-demo-1
+
+{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "unitIds": ["{{tripodUnitId}}"] }
+
+###
+# Same key, different body. Expected: 422 Unprocessable Entity
+POST {{baseUrl}}/rentals
+Authorization: Bearer {{manager}}
+Content-Type: application/json
+Idempotency-Key: requests-http-demo-1
+
+{ "clientId": "{{clientId}}", "startDate": "2027-12-05", "endDate": "2027-12-06", "unitIds": ["{{tripodUnitId}}"] }
 
 ### ---------------------------------------------------------------- Logout and demo reset
 # Revokes this session's refresh token only; the access token stays valid until it expires (max 15 min).

@@ -17,6 +17,9 @@ const envSchema = z
     JWT_REFRESH_EXPIRES_IN: z.string().min(1),
     CORS_ORIGIN: z.string().min(1),
     TRUST_PROXY: booleanString,
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
     DEMO_MODE: booleanString,
     DEMO_RESET_TOKEN: z.string().min(1).optional(),
   })

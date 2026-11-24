@@ -13,10 +13,12 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { Idempotent } from '../../common/idempotency';
 import { CreateRentalDto } from './dto/create-rental.dto';
 import { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
 import { PaginatedRentalsDto, RentalOrderDetailDto } from './dto/rental-response.dto';
 import { ReturnRentalDto } from './dto/return-rental.dto';
+import { SwapUnitDto } from './dto/swap-unit.dto';
 import { RentalsService } from './rentals.service';
 
 @ApiTags('rentals')
@@ -28,6 +30,7 @@ export class RentalsController {
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
+  @Idempotent()
   @ApiOperation({
     summary: 'Create a DRAFT rental order (roles: ADMIN, MANAGER)',
     description:
@@ -38,7 +41,10 @@ export class RentalsController {
   @ApiBadRequestResponse({ description: 'Invalid payload or startDate after endDate' })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Client or equipment unit not found' })
-  @ApiConflictResponse({ description: 'Client inactive or a unit is RETIRED' })
+  @ApiConflictResponse({
+    description:
+      'Client inactive, a unit is RETIRED, or a request with the same Idempotency-Key is still in progress',
+  })
   create(@Body() dto: CreateRentalDto, @CurrentUser() user: AuthUser) {
     return this.rentals.create(dto, user.id);
   }
@@ -144,5 +150,30 @@ export class RentalsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.rentals.returnOrder(id, dto, user.id);
+  }
+
+  @Patch(':id/items/:itemId/swap')
+  @Roles('ADMIN', 'MANAGER')
+  @ApiOperation({
+    summary: 'Replace the unit of one item on a CONFIRMED order (roles: ADMIN, MANAGER)',
+    description:
+      'Remedy for a unit that will not be ready (e.g. overrun maintenance). The replacement must be ' +
+      'OPERATIONAL, of the same model and free for the item dates. Atomic; writes an ITEM_SWAPPED audit entry.',
+  })
+  @ApiOkResponse({ type: RentalOrderDetailDto })
+  @ApiBadRequestResponse({ description: 'Different model, or the item already uses that unit' })
+  @ApiForbiddenResponse({ description: 'Role not allowed' })
+  @ApiNotFoundResponse({ description: 'Order, item or replacement unit not found' })
+  @ApiConflictResponse({
+    description:
+      'Order is not CONFIRMED, the unit is not operational, already in the order, or booked for overlapping dates',
+  })
+  swapUnit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: SwapUnitDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.rentals.swapUnit(id, itemId, dto, user.id);
   }
 }

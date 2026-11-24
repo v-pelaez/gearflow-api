@@ -17,6 +17,13 @@ enum UserRole {
   @@map("user_role")
 }
 
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+
+  @@map("idempotency_status")
+}
+
 enum UnitStatus {
   OPERATIONAL
   IN_MAINTENANCE
@@ -62,6 +69,7 @@ model User {
   rentalOrders    RentalOrder[]
   maintenanceLogs MaintenanceLog[]
   auditLogs       AuditLog[]
+  idempotencyKeys IdempotencyKey[]
 
   @@map("users")
 }
@@ -208,4 +216,20 @@ model DemoState {
   lastResetAt DateTime @default(now()) @map("last_reset_at") @db.Timestamptz(3)
 
   @@map("demo_state")
+}
+
+model IdempotencyKey {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  key            String            @db.VarChar(255)
+  requestHash    String            @map("request_hash")
+  status         IdempotencyStatus
+  responseStatus Int?              @map("response_status")
+  responseBody   Json?             @map("response_body")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("idempotency_keys")
 }

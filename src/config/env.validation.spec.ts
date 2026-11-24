@@ -17,6 +17,15 @@ describe('validateEnv', () => {
     expect(env.PORT).toBe(3000);
     expect(env.TRUST_PROXY).toBe(false);
     expect(env.DEMO_MODE).toBe(false);
+    expect(env.LOG_LEVEL).toBe('info');
+  });
+
+  it('accepts a valid LOG_LEVEL', () => {
+    expect(validateEnv({ ...valid, LOG_LEVEL: 'silent' }).LOG_LEVEL).toBe('silent');
+  });
+
+  it('throws naming LOG_LEVEL when it is invalid', () => {
+    expect(() => validateEnv({ ...valid, LOG_LEVEL: 'loud' })).toThrow('LOG_LEVEL');
   });
 
   it.each(Object.keys(valid).filter((k) => k !== 'NODE_ENV' && k !== 'PORT'))(

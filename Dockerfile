@@ -18,6 +18,8 @@ COPY prisma.config.ts ./
 # The Prisma CLI is a runtime dependency (migrate deploy on start); its postinstall fetches the engines.
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
+# Static /demo playground; served from outside dist, so nest build does not copy it.
+COPY public ./public
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main"]

@@ -125,6 +125,7 @@ describe('common: error filter, pagination, audit', () => {
       'error',
       'message',
       'path',
+      'requestId',
       'statusCode',
       'timestamp',
     ]);
@@ -133,6 +134,51 @@ describe('common: error filter, pagination, audit', () => {
     expect(typeof body['error']).toBe('string');
     expect(Number.isNaN(Date.parse(String(body['timestamp'])))).toBe(false);
   }
+
+  describe('request id', () => {
+    it('echoes a valid incoming X-Request-Id', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/health')
+        .set('X-Request-Id', 'trace-abc_123')
+        .expect(200);
+      expect(res.headers['x-request-id']).toBe('trace-abc_123');
+    });
+
+    it('replaces an invalid incoming id with a UUID', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/health')
+        .set('X-Request-Id', 'x'.repeat(129))
+        .expect(200);
+      expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('sets the header on 404 responses and matches the error body', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/nope')
+        .set('X-Request-Id', 'missing-1')
+        .expect(404);
+      expect(res.headers['x-request-id']).toBe('missing-1');
+      expect((res.body as Record<string, unknown>)['requestId']).toBe('missing-1');
+    });
+
+    it('sets the header and body id when the body parser rejects the request', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('Content-Type', 'application/json')
+        .send('{ not json')
+        .expect(400);
+      const requestId = (res.body as Record<string, unknown>)['requestId'];
+      expect(requestId).not.toBe('undefined');
+      expect(res.headers['x-request-id']).toBe(requestId);
+    });
+
+    it('matches the header on a 500 error body', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/test-only/unexpected')
+        .expect(500);
+      expect((res.body as Record<string, unknown>)['requestId']).toBe(res.headers['x-request-id']);
+    });
+  });
 
   it('maps a real 23P01 exclusion violation to 409', async () => {
     const user = await prisma.user.create({

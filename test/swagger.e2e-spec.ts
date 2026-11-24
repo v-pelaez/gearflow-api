@@ -30,6 +30,7 @@ const EXPECTED_ROUTES: [string, string][] = [
   ['patch', '/rentals/{id}/cancel'],
   ['patch', '/rentals/{id}/prepare'],
   ['patch', '/rentals/{id}/dispatch'],
+  ['patch', '/rentals/{id}/items/{itemId}/swap'],
   ['patch', '/rentals/{id}/return'],
   ['get', '/maintenance'],
   ['get', '/maintenance/{id}'],
@@ -69,6 +70,27 @@ describe('Swagger document', () => {
       Object.keys(ops).map((method) => `${method} ${path.slice(API.length)}`),
     );
     expect(documented.sort()).toEqual(EXPECTED_ROUTES.map(([m, p]) => `${m} ${p}`).sort());
+  });
+
+  it('serves Scalar at /api/docs with a nonce-based CSP and a self-hosted bundle', async () => {
+    const res = await request(app.getHttpServer()).get('/api/docs');
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Scalar.createApiReference');
+    expect(res.text).toContain('/api/docs/scalar.js');
+    expect(res.text).toContain('"preferredSecurityScheme": "bearer"');
+    const nonce = /nonce="([^"]+)"/.exec(res.text)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(String(res.headers['content-security-policy'])).toContain(`'nonce-${nonce}'`);
+    const bundle = await request(app.getHttpServer()).get('/api/docs/scalar.js');
+    expect(bundle.status).toBe(200);
+    expect(bundle.headers['content-type']).toContain('javascript');
+  });
+
+  it('keeps helmet default CSP on other routes', async () => {
+    const res = await request(app.getHttpServer()).get(`${API}/health`);
+    const csp = String(res.headers['content-security-policy']);
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).not.toContain('nonce-');
   });
 
   it('shows the demo credentials and the guided flow in the description', () => {
