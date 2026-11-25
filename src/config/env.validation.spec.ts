@@ -9,6 +9,7 @@ const valid: Record<string, string> = {
   JWT_REFRESH_SECRET: 'b'.repeat(32),
   JWT_REFRESH_EXPIRES_IN: '7d',
   CORS_ORIGIN: 'http://localhost:5173',
+  WEB_CHANNEL_API_KEY: 'k'.repeat(32),
 };
 
 describe('validateEnv', () => {
@@ -18,6 +19,18 @@ describe('validateEnv', () => {
     expect(env.TRUST_PROXY).toBe(false);
     expect(env.DEMO_MODE).toBe(false);
     expect(env.LOG_LEVEL).toBe('info');
+  });
+
+  it('throws naming WEB_CHANNEL_API_KEY when it is missing', () => {
+    const rest = { ...valid };
+    delete rest['WEB_CHANNEL_API_KEY'];
+    expect(() => validateEnv(rest)).toThrow('WEB_CHANNEL_API_KEY');
+  });
+
+  it('throws naming WEB_CHANNEL_API_KEY when it is shorter than 32 chars', () => {
+    expect(() => validateEnv({ ...valid, WEB_CHANNEL_API_KEY: 'short' })).toThrow(
+      'WEB_CHANNEL_API_KEY',
+    );
   });
 
   it('accepts a valid LOG_LEVEL', () => {

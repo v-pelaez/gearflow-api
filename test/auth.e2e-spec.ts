@@ -70,6 +70,19 @@ describe('Auth', () => {
       .expect(401);
   });
 
+  it('refuses to log in the web-channel system user, even with the right password', async () => {
+    const email = 'web-channel@gearflow.system';
+    await prisma.user.create({
+      data: { email, passwordHash: await argon2.hash(PASSWORD), role: 'WEB_CHANNEL' },
+    });
+    const res = await http().post(`${API}/auth/login`).send({ email, password: PASSWORD });
+    const bad = await login('wrong-password');
+    expect(res.status).toBe(401);
+    expect((res.body as { message: string }).message).toBe(
+      (bad.body as { message: string }).message,
+    );
+  });
+
   it('requires a token on protected routes but not on health', async () => {
     await http().post(`${API}/auth/logout`).expect(401);
     await http().get(`${API}/test-roles/admin`).expect(401);

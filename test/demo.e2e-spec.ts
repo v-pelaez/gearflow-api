@@ -4,6 +4,7 @@ import {
   DEMO_PASSWORD,
   DEMO_USER_EMAILS,
   PLAYGROUND_CLIENT_ID,
+  PLAYGROUND_MODEL_ID,
   PLAYGROUND_UNIT_ID,
   seedDemoData,
 } from '../src/modules/demo/demo-seed';
@@ -60,7 +61,7 @@ describe('Demo mode (enabled)', () => {
 
   it('seeds the described dataset', async () => {
     await prisma.$transaction((tx) => seedDemoData(tx));
-    expect(await prisma.user.count()).toBe(4);
+    expect(await prisma.user.count()).toBe(5);
     expect(await prisma.client.count()).toBe(3);
     expect(await prisma.equipmentModel.count()).toBe(5);
     const units = await prisma.equipmentUnit.count();
@@ -133,14 +134,14 @@ describe('Demo mode (enabled)', () => {
       clientId: PLAYGROUND_CLIENT_ID,
       startDate: date(10),
       endDate: date(13),
-      unitIds: [PLAYGROUND_UNIT_ID],
+      items: [{ modelId: PLAYGROUND_MODEL_ID, quantity: 1 }],
     };
 
-    const drafts = await Promise.all(
-      Array.from({ length: 5 }, () =>
-        http().post(`${API}/rentals`).set('Authorization', auth).send(payload),
-      ),
-    );
+    // Sequential: concurrent creates skip units another transaction is allocating (the race is on confirm).
+    const drafts = [];
+    for (let i = 0; i < 5; i++) {
+      drafts.push(await http().post(`${API}/rentals`).set('Authorization', auth).send(payload));
+    }
     expect(drafts.map((d) => d.status)).toEqual([201, 201, 201, 201, 201]);
     const ids = drafts.map((d) => d.body.id as string);
 
@@ -178,7 +179,7 @@ describe('Demo mode (enabled)', () => {
   it('re-seeds on bootstrap when lastResetAt is missing', async () => {
     const second = await utils.createTestApp();
     try {
-      expect(await prisma.user.count()).toBe(4);
+      expect(await prisma.user.count()).toBe(5);
     } finally {
       await second.close();
     }
@@ -220,7 +221,7 @@ describe('Demo mode (enabled)', () => {
       const res = await http().post(`${API}/demo/reset`).set('X-Demo-Reset-Token', TOKEN);
       expect(res.status).toBe(200);
       expect(await prisma.client.count({ where: { taxId: 'MARKER-2' } })).toBe(0);
-      expect(await prisma.user.count()).toBe(4);
+      expect(await prisma.user.count()).toBe(5);
     });
   });
 });

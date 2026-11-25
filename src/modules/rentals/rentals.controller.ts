@@ -34,16 +34,19 @@ export class RentalsController {
   @ApiOperation({
     summary: 'Create a DRAFT rental order (roles: ADMIN, MANAGER)',
     description:
+      'Send model + quantity lines; the API picks free units of each model (best fit, all-or-nothing). ' +
       'Items are created inactive with their blocked range computed ' +
       '(startDate .. endDate + 1 + model maintenanceDays, upper bound exclusive). Nothing is reserved until confirmation.',
   })
   @ApiCreatedResponse({ type: RentalOrderDetailDto })
-  @ApiBadRequestResponse({ description: 'Invalid payload or startDate after endDate' })
+  @ApiBadRequestResponse({
+    description: 'Invalid payload, repeated model or startDate after endDate',
+  })
   @ApiForbiddenResponse({ description: 'Role not allowed' })
-  @ApiNotFoundResponse({ description: 'Client or equipment unit not found' })
+  @ApiNotFoundResponse({ description: 'Client or equipment model not found' })
   @ApiConflictResponse({
     description:
-      'Client inactive, a unit is RETIRED, or a request with the same Idempotency-Key is still in progress',
+      'Client inactive, not enough free units of a model (body lists shortages), or a request with the same Idempotency-Key is still in progress',
   })
   create(@Body() dto: CreateRentalDto, @CurrentUser() user: AuthUser) {
     return this.rentals.create(dto, user.id);
@@ -75,7 +78,8 @@ export class RentalsController {
   @ApiOperation({
     summary: 'Confirm a DRAFT order and reserve its units (roles: ADMIN, MANAGER)',
     description:
-      'Atomic: locks the order, recomputes ranges with the current maintenanceDays and activates the items. ' +
+      'Atomic: locks the order, re-allocates units that are no longer free (retired, under maintenance or booked) ' +
+      'to other free units of the same model, recomputes ranges and activates the items. Reallocations are recorded in the audit metadata. ' +
       'The database exclusion constraint rejects overlapping bookings of a unit.',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
@@ -83,7 +87,7 @@ export class RentalsController {
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({
     description:
-      'Order is not DRAFT, a unit is retired or under maintenance, or its dates are already booked',
+      'Order is not DRAFT, or no free unit of a model remains for re-allocation (body lists shortages)',
   })
   confirm(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.rentals.confirm(id, user.id);
@@ -155,10 +159,11 @@ export class RentalsController {
   @Patch(':id/items/:itemId/swap')
   @Roles('ADMIN', 'MANAGER')
   @ApiOperation({
-    summary: 'Replace the unit of one item on a CONFIRMED order (roles: ADMIN, MANAGER)',
+    summary: 'Replace the unit of one item on a DRAFT or CONFIRMED order (roles: ADMIN, MANAGER)',
     description:
-      'Remedy for a unit that will not be ready (e.g. overrun maintenance). The replacement must be ' +
-      'OPERATIONAL, of the same model and free for the item dates. Atomic; writes an ITEM_SWAPPED audit entry.',
+      'Remedy for a unit that will not be ready (e.g. overrun maintenance). The replacement must be of the same model ' +
+      'and not RETIRED. On a DRAFT order availability is checked at confirmation; on a CONFIRMED order the unit must also be ' +
+      'OPERATIONAL and free for the item dates. Atomic; writes an ITEM_SWAPPED audit entry.',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
   @ApiBadRequestResponse({ description: 'Different model, or the item already uses that unit' })
@@ -166,7 +171,7 @@ export class RentalsController {
   @ApiNotFoundResponse({ description: 'Order, item or replacement unit not found' })
   @ApiConflictResponse({
     description:
-      'Order is not CONFIRMED, the unit is not operational, already in the order, or booked for overlapping dates',
+      'Order is not DRAFT or CONFIRMED, the unit is retired or not operational, already in the order, or booked for overlapping dates',
   })
   swapUnit(
     @Param('id', ParseUUIDPipe) id: string,

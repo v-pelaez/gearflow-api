@@ -4,7 +4,7 @@ import type { UserRole } from '../src/generated/prisma/enums';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetThrottler } from './utils/app';
 import { truncateAll } from './utils/db';
-import { API, createUserToken, todayUtc } from './utils/fixtures';
+import { API, createUserToken, itemsForUnits, todayUtc } from './utils/fixtures';
 
 interface AuditRow {
   entityType: string;
@@ -39,7 +39,12 @@ describe('Maintenance completion and audit log query', () => {
     const created = await http()
       .post(`${API}/rentals`)
       .set(auth('MANAGER'))
-      .send({ clientId, startDate: '2030-03-01', endDate: '2030-03-03', unitIds: [unit] })
+      .send({
+        clientId,
+        startDate: '2030-03-01',
+        endDate: '2030-03-03',
+        items: await itemsForUnits(prisma, [unit]),
+      })
       .expect(201);
     const orderId = (created.body as { id: string }).id;
     await step(orderId, 'confirm', 'MANAGER').expect(200);

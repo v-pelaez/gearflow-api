@@ -3,7 +3,7 @@
 // Fixtures from src/modules/demo/demo-seed.ts (deterministic ids, public demo credentials from the README).
 const API = '/api/v1';
 const CLIENT_ID = '00000000-0000-7000-8000-000000000202';
-const UNIT_ID = '00000000-0000-7000-8000-000000000450';
+const MODEL_ID = '00000000-0000-7000-8000-000000000305';
 const EMAIL = 'manager@gearflow.demo';
 const PASSWORD = 'GearFlowDemo2026!';
 // Same value as the seeded model's maintenanceDays; only used to draw the buffer cell.
@@ -374,21 +374,21 @@ async function fire() {
   try {
     await cancelOrphans();
     // Drafts first: confirming is what the database arbitrates, so all confirms must start together.
-    const drafts = await Promise.all(
-      run.rows.map(async (row) => {
-        const res = await api('POST', '/rentals', {
-          clientId: CLIENT_ID,
-          startDate,
-          endDate,
-          unitIds: [UNIT_ID],
-        });
-        if (res.status !== 201)
-          throw new Error(messageOf(res.body, `Could not create draft (${res.status})`));
-        created.push(res.body.id);
-        row.phase = 'PATCH /api/v1/rentals/\u2026/confirm';
-        return res.body.id;
-      }),
-    );
+    // One at a time: a draft holds nothing, but concurrent creates skip units another transaction is allocating.
+    const drafts = [];
+    for (const row of run.rows) {
+      const res = await api('POST', '/rentals', {
+        clientId: CLIENT_ID,
+        startDate,
+        endDate,
+        items: [{ modelId: MODEL_ID, quantity: 1 }],
+      });
+      if (res.status !== 201)
+        throw new Error(messageOf(res.body, `Could not create draft (${res.status})`));
+      created.push(res.body.id);
+      row.phase = 'PATCH /api/v1/rentals/\u2026/confirm';
+      drafts.push(res.body.id);
+    }
     renderRun(run);
 
     await Promise.all(

@@ -4,7 +4,7 @@ import type { UserRole } from '../src/generated/prisma/enums';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetThrottler } from './utils/app';
 import { truncateAll } from './utils/db';
-import { API, createUserToken } from './utils/fixtures';
+import { API, createUserToken, itemsForUnits } from './utils/fixtures';
 
 describe('Unit swap on confirmed orders', () => {
   let app: NestExpressApplication;
@@ -17,13 +17,29 @@ describe('Unit swap on confirmed orders', () => {
   const auth = (role: UserRole) => ({ Authorization: `Bearer ${tokens[role]}` });
   const unit = async (serialNumber: string, mId = modelId) =>
     (await prisma.equipmentUnit.create({ data: { modelId: mId, serialNumber } })).id;
+  /** Creates a DRAFT by model, then pins the wanted units through DRAFT swaps (the allocator picks on its own). */
   const order = async (unitIds: string[], startDate = '2030-05-01', endDate = '2030-05-03') => {
     const res = await http()
       .post(`${API}/rentals`)
       .set(auth('MANAGER'))
-      .send({ clientId, startDate, endDate, unitIds })
+      .send({ clientId, startDate, endDate, items: await itemsForUnits(prisma, unitIds) })
       .expect(201);
-    return (res.body as { id: string }).id;
+    const created = res.body as { id: string; items: { id: string; equipmentUnitId: string }[] };
+    const held = new Set(created.items.map((i) => i.equipmentUnitId));
+    const wanted = new Set(unitIds);
+    for (const item of created.items.filter((i) => !wanted.has(i.equipmentUnitId))) {
+      const source = await prisma.equipmentUnit.findUniqueOrThrow({
+        where: { id: item.equipmentUnitId },
+      });
+      const candidates = await prisma.equipmentUnit.findMany({
+        where: { id: { in: unitIds }, modelId: source.modelId },
+      });
+      const target = candidates.find((u) => !held.has(u.id))!;
+      await swap(created.id, item.id, target.id).expect(200);
+      held.delete(item.equipmentUnitId);
+      held.add(target.id);
+    }
+    return created.id;
   };
   const confirmed = async (unitIds: string[], startDate?: string, endDate?: string) => {
     const id = await order(unitIds, startDate, endDate);
@@ -94,7 +110,9 @@ describe('Unit swap on confirmed orders', () => {
     expect(
       (await prisma.rentalOrderItem.findUniqueOrThrow({ where: { id: itemId } })).equipmentUnitId,
     ).toBe(a);
-    expect(await prisma.auditLog.count({ where: { action: 'ITEM_SWAPPED' } })).toBe(0);
+    expect(
+      await prisma.auditLog.count({ where: { entityId: orderId, action: 'ITEM_SWAPPED' } }),
+    ).toBe(0);
   });
 
   it('rejects a unit already in the same order with 409', async () => {
@@ -132,10 +150,45 @@ describe('Unit swap on confirmed orders', () => {
     await swap(orderId, await itemOf(orderId, a), b).expect(409);
   });
 
-  it('rejects an order that is not CONFIRMED with 409', async () => {
+  it('swaps a unit on a DRAFT without checking bookings; confirm then re-allocates', async () => {
+    const a = await unit('A');
+    const b = await unit('B');
+    const c = await unit('C');
+    await confirmed([b], '2030-05-02', '2030-05-04');
+    const orderId = await order([a]);
+    await swap(orderId, await itemOf(orderId, a), b).expect(200);
+    expect(
+      (await prisma.rentalOrderItem.findFirstOrThrow({ where: { rentalOrderId: orderId } }))
+        .equipmentUnitId,
+    ).toBe(b);
+    const res = await http()
+      .patch(`${API}/rentals/${orderId}/confirm`)
+      .set(auth('MANAGER'))
+      .expect(200);
+    const unitAfter = (res.body as { items: { equipmentUnitId: string }[] }).items[0]
+      .equipmentUnitId;
+    expect([a, c]).toContain(unitAfter);
+  });
+
+  it('rejects a retired target and another model on a DRAFT', async () => {
     const a = await unit('A');
     const b = await unit('B');
     const orderId = await order([a]);
+    await prisma.equipmentUnit.update({ where: { id: b }, data: { status: 'RETIRED' } });
+    await swap(orderId, await itemOf(orderId, a), b).expect(409);
+    const other = (
+      await prisma.equipmentModel.create({
+        data: { sku: 'M2', name: 'M2', category: 'Tools', maintenanceDays: 1 },
+      })
+    ).id;
+    await swap(orderId, await itemOf(orderId, a), await unit('C', other)).expect(400);
+  });
+
+  it('rejects an order that is neither DRAFT nor CONFIRMED with 409', async () => {
+    const a = await unit('A');
+    const b = await unit('B');
+    const orderId = await confirmed([a]);
+    await prisma.rentalOrder.update({ where: { id: orderId }, data: { status: 'PREPARING' } });
     await swap(orderId, await itemOf(orderId, a), b).expect(409);
   });
 

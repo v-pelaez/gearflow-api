@@ -61,7 +61,13 @@ Password for all users: `GearFlowDemo2026!`
 | WAREHOUSE  | `warehouse@gearflow.demo`  | Prepare, dispatch and return orders                   |
 | TECHNICIAN | `technician@gearflow.demo` | Maintenance logs                                      |
 
-The [`requests.http`](requests.http) file (VS Code REST Client) runs the whole flow, including a deliberate 409.
+A seeded system user, `web-channel@gearflow.system` (role `WEB_CHANNEL`), owns the orders placed through the web channel. It has no usable password and login always returns 401.
+
+Demo clients (tax IDs used by the web-channel examples): `DEMO-TAX-001` Northlight Studios, `DEMO-TAX-002` Harbor Films.
+The demo catalog has 3 Cinema Cameras, 3 LED light kits, 2 sound recorders and 2 tripods.
+
+The [`requests.http`](requests.http) file (VS Code REST Client) runs the whole flow, including a deliberate 409,
+a unit swap and the web channel (success, shortage, idempotent replay, wrong key).
 
 ## API overview
 
@@ -74,7 +80,8 @@ Base path `/api/v1`. Everything except health, login, refresh and the demo reset
 | Models      | `GET /models`, `POST /models`                                                                                                                               |
 | Clients     | `GET /clients`, `POST /clients`, `PATCH /clients/:id`                                                                                                       |
 | Units       | `GET /units`, `GET /units/availability`, `POST /units`, `PATCH /units/:id/retire`                                                                           |
-| Rentals     | `GET /rentals`, `GET /rentals/:id`, `POST /rentals`, `PATCH /rentals/:id/{confirm,cancel,prepare,dispatch,return}`, `PATCH /rentals/:id/items/:itemId/swap` |
+| Rentals     | `GET /rentals` (filters incl. `source=STAFF\|WEB`), `GET /rentals/:id`, `POST /rentals`, `PATCH /rentals/:id/{confirm,cancel,prepare,dispatch,return}`, `PATCH /rentals/:id/items/:itemId/swap` |
+| Web channel | `POST /web-orders` (`X-Api-Key`, required `Idempotency-Key`; no JWT)                                                                                        |
 | Maintenance | `GET /maintenance`, `GET /maintenance/:id`, `PATCH /maintenance/:id/complete`                                                                               |
 | Audit       | `GET /audit-logs` (ADMIN)                                                                                                                                   |
 | Demo        | `POST /demo/reset` (only when `DEMO_MODE=true`, guarded by `X-Demo-Reset-Token`)                                                                            |
@@ -96,9 +103,53 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
+### Booking by model
+
+Orders ask for equipment by **model and quantity** (`items: [{ "modelId": "...", "quantity": 2 }]`), never by unit.
+The API picks the units:
+
+- **Best fit.** Among the free units of the model (not retired, no running maintenance), the one whose previous booking ended closest to the
+  start date goes first, so bookings pack back to back and long free stretches stay available on other units.
+- **All-or-nothing.** If any model lacks enough free units for the dates, nothing is allocated and the response is
+  `409 Conflict` with a `shortages` list (`modelId`, `requested`, `available`) so the caller sees what is missing.
+- **Draft does not reserve.** Creating a DRAFT only proposes units; blocking happens on `confirm`, where the
+  PostgreSQL `EXCLUDE` constraint has the final word.
+- **Re-allocation at confirm.** If a proposed unit was taken or stopped being free since the draft was created,
+  confirm re-allocates only the lost items (kept units stay) and records them in the audit log metadata under
+  `reallocated` (`itemId`, `fromUnitId`, `toUnitId`). If there are not enough free units, confirm fails with the same 409 and shortages.
+- **Swap.** `PATCH /rentals/:id/items/:itemId/swap` with an explicit `unitId` replaces one unit of an item on a
+  DRAFT or CONFIRMED order (same model, not retired; on a CONFIRMED order also free for the dates).
+
+Staff create orders with `POST /rentals` (JWT); `GET /rentals?source=STAFF|WEB` tells the two channels apart.
+
+### Web channel
+
+`POST /api/v1/web-orders` simulates a storefront placing an order:
+
+- **Auth.** No JWT: the `X-Api-Key` header must equal `WEB_CHANNEL_API_KEY` (wrong or missing key: 401).
+- **Customer.** The body carries the client's `taxId` instead of a client id (unknown: 404, inactive client: 409).
+- **Required `Idempotency-Key`.** Retries replay the stored response (`Idempotent-Replayed: true`); a missing key is rejected.
+- **Auto-confirmed.** The order is created already `CONFIRMED` with `source: WEB`, owned by the `web-channel@gearflow.system`
+  user, with its units blocked. A shortage returns the same 409 with `shortages`.
+- **Throttled** to 20 requests per minute.
+
+Trust assumption: the channel stands in for an authenticated storefront that already knows its customer's tax ID, so the
+API key authenticates the _storefront_, not the end customer. Customer accounts and login for the web channel are
+deliberately out of scope. Do not expose this endpoint to untrusted browsers, and keep the key server-side.
+
+```bash
+curl -X POST http://localhost:3000/api/v1/web-orders \
+  -H "X-Api-Key: demo-web-channel-api-key-change-me-0123456789" \
+  -H "Idempotency-Key: readme-1" -H "Content-Type: application/json" \
+  -d '{"taxId":"DEMO-TAX-001","startDate":"2028-03-01","endDate":"2028-03-03","items":[{"modelId":"00000000-0000-7000-8000-000000000301","quantity":2}]}'
+```
+
+Two cameras succeed (201); asking for 4 of the 3 demo cameras returns 409 with
+`"shortages": [{ "modelId": "...0301", "requested": 4, "available": 3 }]`. More in [`requests.http`](requests.http).
+
 ### Idempotent order creation
 
-`POST /rentals` accepts an optional `Idempotency-Key` header (1-255 chars, scoped per user, valid 24 h). Retrying
+`POST /rentals` accepts an optional `Idempotency-Key` header (required on `POST /web-orders`; 1-255 chars, scoped per user, valid 24 h). Retrying
 with the same key and body replays the stored response with `Idempotent-Replayed: true`; the same key with a
 different body is a 422, and a still-running request with the same key is a 409. A failed request releases the key
 so it can be retried. Expired rows are removed lazily on the next insert (no cron).
@@ -193,8 +244,10 @@ Set `TEST_DATABASE_URL` to use another database. The full check, also run by CI,
   build step, registered only when `DEMO_MODE=true`.
 - **Unit swap is the way out of overrun maintenance.** `PATCH /rentals/:id/items/:itemId/swap` was a stretch goal;
   a unified `unit_blocks` table for rentals and maintenance was not built.
+- **Accounts out of scope for the web channel**: a shared API key plus tax ID lookup stands in for an
+  authenticated storefront; see [Web channel](#web-channel).
 - **Swap takes an explicit `unitId`** instead of picking a replacement automatically, so the caller decides
-  which unit gets the booking; the API validates it (same model, OPERATIONAL, free for the dates) and the EXCLUDE
+  which unit gets the booking; the API validates it (same model, not retired; on a CONFIRMED order also free for the dates) and the EXCLUDE
   constraint has the final word.
 - **Idempotency only on `POST /rentals`**. It is the one create that a client retries blindly after a timeout;
   the state-transition endpoints are already safe to repeat (a second confirm fails with the transition or the
@@ -228,3 +281,12 @@ Set `TEST_DATABASE_URL` to use another database. The full check, also run by CI,
 
 See [`.env.example`](.env.example). Env vars are validated at startup and the app fails naming the missing one.
 Never use the example secrets outside local development.
+
+| Variable              | Required         | Purpose                                                                                  |
+| --------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| `DATABASE_URL`        | yes              | PostgreSQL connection string                                                             |
+| `JWT_ACCESS_SECRET`   | yes              | Access token signing secret (min 32 chars); `JWT_REFRESH_SECRET` likewise for refresh    |
+| `WEB_CHANNEL_API_KEY` | yes              | Shared secret sent as `X-Api-Key` on `POST /web-orders` (min 32 chars)                   |
+| `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
+| `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
+| `CORS_ORIGIN`, `TRUST_PROXY`, `LOG_LEVEL`, `PORT`, `JWT_*_EXPIRES_IN` | no | See `.env.example`                                              |

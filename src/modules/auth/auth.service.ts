@@ -17,7 +17,9 @@ export class AuthService {
     const user = await this.users.findByEmail(email);
     const hash = user?.passwordHash ?? (await this.getDummyHash());
     const valid = await argon2.verify(hash, password).catch(() => false);
-    if (!user || !valid) throw new UnauthorizedException('Invalid credentials');
+    // Same error as a bad password so the system account's existence is not revealed.
+    if (!user || !valid || user.role === 'WEB_CHANNEL')
+      throw new UnauthorizedException('Invalid credentials');
     return this.tokens.issuePair(user);
   }
 

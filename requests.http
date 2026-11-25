@@ -1,16 +1,21 @@
 # GearFlow API - full demo flow (VS Code REST Client / compatible with JetBrains HTTP Client basics).
 # Run the requests top to bottom: later ones read tokens and ids from earlier named responses
 # (`# @name x` + `{{x.response.body.$.field}}`, REST Client syntax).
-# Demo data ids are deterministic: client 0000...0200, cameras 0000...0410-0412, tripods 0000...0440-0441.
+# Demo data ids are deterministic: client 0000...0200, cameras 0000...0410-0412 (model 0301), tripods 0000...0440-0441 (model 0304).
+# Orders are requested by model + quantity; the API allocates free units (best fit) and shows their serial numbers.
 
 @baseUrl = http://localhost:3000/api/v1
 @password = GearFlowDemo2026!
 @clientId = 00000000-0000-7000-8000-000000000200
-@cameraUnitId = 00000000-0000-7000-8000-000000000412
-@tripodUnitId = 00000000-0000-7000-8000-000000000441
+@cameraModelId = 00000000-0000-7000-8000-000000000301
+@tripodModelId = 00000000-0000-7000-8000-000000000304
 @cameraUnit410 = 00000000-0000-7000-8000-000000000410
 @cameraUnit411 = 00000000-0000-7000-8000-000000000411
 @resetToken = change-me-demo-reset-token
+# Same default as docker-compose.yml; put your own WEB_CHANNEL_API_KEY here if you changed it.
+@webApiKey = demo-web-channel-api-key-change-me-0123456789
+# Demo clients: DEMO-TAX-001 Northlight Studios, DEMO-TAX-002 Harbor Films.
+@taxId = DEMO-TAX-001
 
 ### ---------------------------------------------------------------- Health (public)
 GET {{baseUrl}}/health
@@ -113,12 +118,12 @@ POST {{baseUrl}}/rentals
 Authorization: Bearer {{manager}}
 Content-Type: application/json
 
-{ "clientId": "{{clientId}}", "startDate": "2027-06-01", "endDate": "2027-06-03", "unitIds": ["{{cameraUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-06-01", "endDate": "2027-06-03", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 1 }] }
 
 ###
 @orderId = {{order.response.body.$.id}}
 
-GET {{baseUrl}}/rentals?status=DRAFT
+GET {{baseUrl}}/rentals?status=DRAFT&source=STAFF
 Authorization: Bearer {{manager}}
 
 ###
@@ -143,7 +148,7 @@ PATCH {{baseUrl}}/rentals/{{orderId}}/return
 Authorization: Bearer {{warehouse}}
 Content-Type: application/json
 
-{ "items": [{ "unitId": "{{cameraUnitId}}", "returnCondition": "OK" }] }
+{ "items": [{ "unitId": "{{order.response.body.$.items[0].equipmentUnitId}}", "returnCondition": "OK" }] }
 
 ### ---------------------------------------------------------------- 5. Maintenance (technician)
 # @name maintenanceList
@@ -174,7 +179,7 @@ POST {{baseUrl}}/rentals
 Authorization: Bearer {{manager}}
 Content-Type: application/json
 
-{ "clientId": "{{clientId}}", "startDate": "2027-09-01", "endDate": "2027-09-05", "unitIds": ["{{tripodUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-09-01", "endDate": "2027-09-05", "items": [{ "modelId": "{{tripodModelId}}", "quantity": 1 }] }
 
 ###
 # @name orderB
@@ -182,7 +187,7 @@ POST {{baseUrl}}/rentals
 Authorization: Bearer {{manager}}
 Content-Type: application/json
 
-{ "clientId": "{{clientId}}", "startDate": "2027-09-03", "endDate": "2027-09-07", "unitIds": ["{{tripodUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-09-03", "endDate": "2027-09-07", "items": [{ "modelId": "{{tripodModelId}}", "quantity": 1 }] }
 
 ###
 PATCH {{baseUrl}}/rentals/{{orderA.response.body.$.id}}/confirm
@@ -200,13 +205,13 @@ Authorization: Bearer {{manager}}
 
 ### ---------------------------------------------------------------- Swap a unit on a CONFIRMED order
 # Remedy for a unit that will not be ready (e.g. overrun maintenance): same model, OPERATIONAL, free for the dates.
-# Cameras 0410-0412 share one model. Order S holds camera 0410; we replace it with 0411.
+# Cameras 0410-0412 share one model. Order S is allocated the best-fit camera (normally 0410); we replace it with 0411 (works on DRAFT and CONFIRMED).
 # @name swapOrder
 POST {{baseUrl}}/rentals
 Authorization: Bearer {{manager}}
 Content-Type: application/json
 
-{ "clientId": "{{clientId}}", "startDate": "2027-11-01", "endDate": "2027-11-03", "unitIds": ["{{cameraUnit410}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-11-01", "endDate": "2027-11-03", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 1 }] }
 
 ###
 PATCH {{baseUrl}}/rentals/{{swapOrder.response.body.$.id}}/confirm
@@ -227,7 +232,7 @@ POST {{baseUrl}}/rentals
 Authorization: Bearer {{manager}}
 Content-Type: application/json
 
-{ "clientId": "{{clientId}}", "startDate": "2027-11-02", "endDate": "2027-11-04", "unitIds": ["{{cameraUnit410}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-11-02", "endDate": "2027-11-04", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 1 }] }
 
 ###
 PATCH {{baseUrl}}/rentals/{{blockerOrder.response.body.$.id}}/confirm
@@ -258,7 +263,7 @@ Authorization: Bearer {{manager}}
 Content-Type: application/json
 Idempotency-Key: requests-http-demo-1
 
-{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "unitIds": ["{{tripodUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "items": [{ "modelId": "{{tripodModelId}}", "quantity": 1 }] }
 
 ###
 # Replay: same key and same body returns the stored response with the header `Idempotent-Replayed: true`
@@ -268,7 +273,7 @@ Authorization: Bearer {{manager}}
 Content-Type: application/json
 Idempotency-Key: requests-http-demo-1
 
-{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "unitIds": ["{{tripodUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-12-01", "endDate": "2027-12-02", "items": [{ "modelId": "{{tripodModelId}}", "quantity": 1 }] }
 
 ###
 # Same key, different body. Expected: 422 Unprocessable Entity
@@ -277,7 +282,60 @@ Authorization: Bearer {{manager}}
 Content-Type: application/json
 Idempotency-Key: requests-http-demo-1
 
-{ "clientId": "{{clientId}}", "startDate": "2027-12-05", "endDate": "2027-12-06", "unitIds": ["{{tripodUnitId}}"] }
+{ "clientId": "{{clientId}}", "startDate": "2027-12-05", "endDate": "2027-12-06", "items": [{ "modelId": "{{tripodModelId}}", "quantity": 1 }] }
+
+### ---------------------------------------------------------------- Web channel (POST /web-orders)
+# No JWT: the storefront authenticates with X-Api-Key and names its customer by tax ID. Idempotency-Key is required,
+# the order is created already CONFIRMED (source WEB) with its units blocked. Limit: 20 requests/min.
+# The demo has 3 cameras (model 0301); after a demo reset these dates are free.
+# Idempotency keys live 24 h: to re-run this block without a reset, change the keys.
+# Success: 201, two cameras allocated.
+# @name webOrder
+POST {{baseUrl}}/web-orders
+X-Api-Key: {{webApiKey}}
+Idempotency-Key: requests-http-web-1
+Content-Type: application/json
+
+{ "taxId": "{{taxId}}", "startDate": "2028-03-01", "endDate": "2028-03-03", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 2 }], "notes": "Deliver to the loading dock" }
+
+###
+# Idempotent replay: same key and body returns the stored 201 with `Idempotent-Replayed: true` and no second order.
+POST {{baseUrl}}/web-orders
+X-Api-Key: {{webApiKey}}
+Idempotency-Key: requests-http-web-1
+Content-Type: application/json
+
+{ "taxId": "{{taxId}}", "startDate": "2028-03-01", "endDate": "2028-03-03", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 2 }], "notes": "Deliver to the loading dock" }
+
+###
+# Shortage. Expected: 409 "Insufficient availability" with
+# "shortages": [{ "modelId": "...0301", "requested": 2, "available": 1 }] (the order above holds two of the three cameras).
+# All-or-nothing: nothing is allocated, even though one camera is free.
+POST {{baseUrl}}/web-orders
+X-Api-Key: {{webApiKey}}
+Idempotency-Key: requests-http-web-2
+Content-Type: application/json
+
+{ "taxId": "{{taxId}}", "startDate": "2028-03-02", "endDate": "2028-03-04", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 2 }] }
+
+###
+# Wrong key. Expected: 401 Unauthorized
+POST {{baseUrl}}/web-orders
+X-Api-Key: not-the-key
+Idempotency-Key: requests-http-web-3
+Content-Type: application/json
+
+{ "taxId": "{{taxId}}", "startDate": "2028-03-01", "endDate": "2028-03-03", "items": [{ "modelId": "{{cameraModelId}}", "quantity": 1 }] }
+
+###
+# Staff view: web orders are listed with the source filter
+GET {{baseUrl}}/rentals?source=WEB
+Authorization: Bearer {{manager}}
+
+###
+# Release the cameras again
+PATCH {{baseUrl}}/rentals/{{webOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{manager}}
 
 ### ---------------------------------------------------------------- Logout and demo reset
 # Revokes this session's refresh token only; the access token stays valid until it expires (max 15 min).

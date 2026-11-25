@@ -13,6 +13,7 @@ enum UserRole {
   MANAGER
   WAREHOUSE
   TECHNICIAN
+  WEB_CHANNEL
 
   @@map("user_role")
 }
@@ -133,12 +134,20 @@ model EquipmentUnit {
   @@map("equipment_units")
 }
 
+enum OrderSource {
+  STAFF
+  WEB
+
+  @@map("order_source")
+}
+
 model RentalOrder {
   id           String            @id @default(uuid(7)) @db.Uuid
   clientId     String            @map("client_id") @db.Uuid
   startDate    DateTime          @map("start_date") @db.Date
   endDate      DateTime          @map("end_date") @db.Date
   status       RentalOrderStatus @default(DRAFT)
+  source       OrderSource       @default(STAFF)
   createdById  String            @map("created_by_id") @db.Uuid
   checkedOutAt DateTime?         @map("checked_out_at") @db.Timestamptz(3)
   checkedInAt  DateTime?         @map("checked_in_at") @db.Timestamptz(3)

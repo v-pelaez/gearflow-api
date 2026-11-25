@@ -1,6 +1,11 @@
 import { Prisma } from '../../generated/prisma/client';
 import type { UnitStatus } from '../../generated/prisma/enums';
 
+export interface AvailableUnitsOptions {
+  /** Units the caller already holds or has ruled out. */
+  excludeUnitIds?: readonly string[];
+}
+
 export interface AvailableUnitRow {
   id: string;
   modelId: string;
@@ -14,7 +19,13 @@ export interface AvailableUnitRow {
  * maintenanceDays so a unit is never offered when its cool-down would collide with the next booking.
  * Open maintenance only blocks while it is still running at `from`.
  */
-export function availableUnitsQuery(from: string, to: string, modelId?: string): Prisma.Sql {
+export function availableUnitsQuery(
+  from: string,
+  to: string,
+  modelId?: string,
+  options: AvailableUnitsOptions = {},
+): Prisma.Sql {
+  const exclude = options.excludeUnitIds ?? [];
   return Prisma.sql`
     SELECT u.id, u.model_id AS "modelId", u.serial_number AS "serialNumber",
            u.status, m.maintenance_days AS "maintenanceDays"
@@ -22,6 +33,7 @@ export function availableUnitsQuery(from: string, to: string, modelId?: string):
     JOIN equipment_models m ON m.id = u.model_id
     WHERE u.status <> 'RETIRED'
       ${modelId ? Prisma.sql`AND u.model_id = ${modelId}::uuid` : Prisma.empty}
+      ${exclude.length > 0 ? Prisma.sql`AND u.id <> ALL(${[...exclude]}::uuid[])` : Prisma.empty}
       AND NOT EXISTS (
         SELECT 1 FROM maintenance_logs ml
         WHERE ml.equipment_unit_id = u.id

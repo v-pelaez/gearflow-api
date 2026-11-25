@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import type { Prisma } from '../../generated/prisma/client';
 import { computeBlockedRange } from '../rentals/domain/booking-range';
@@ -13,6 +14,11 @@ export const DEMO_USER_EMAILS = [
   'warehouse@gearflow.demo',
   'technician@gearflow.demo',
 ] as const;
+
+export const WEB_CHANNEL_EMAIL = 'web-channel@gearflow.system';
+
+// Random per process, never stored or returned. Fixed per process so re-seeding in one run is identical.
+const WEB_CHANNEL_SECRET = randomBytes(32).toString('hex');
 
 const DAY_MS = 86_400_000;
 // Fixed salt: a random one would make the stored hashes differ between seed runs.
@@ -30,7 +36,10 @@ const day = (base: Date, offset: number): Date => new Date(base.getTime() + offs
 // Ids of the /demo playground fixtures; public/demo/app.js hardcodes the same values, so keep them in sync.
 export const PLAYGROUND_CLIENT_ID = id(202);
 export const PLAYGROUND_UNIT_ID = id(450);
+export const PLAYGROUND_MODEL_ID = id(305);
 
+// Unit counts are sized for the documented examples: 3 cameras let a 2-unit model booking succeed and a
+// second 2-unit request for overlapping dates fail with a shortage (requests.http, README).
 const MODELS = [
   {
     n: 1,
@@ -98,6 +107,19 @@ export async function seedDemoData(db: DemoDb): Promise<void> {
     })),
   });
 
+  // Owns web-channel orders. The password is random and discarded, and login refuses the role anyway.
+  await db.user.create({
+    data: {
+      id: id(110),
+      email: WEB_CHANNEL_EMAIL,
+      passwordHash: await argon2.hash(WEB_CHANNEL_SECRET, { salt: DEMO_SALT }),
+      role: 'WEB_CHANNEL',
+      createdAt: today,
+      updatedAt: today,
+    },
+  });
+
+  // Tax IDs are part of the public examples (web channel lookups), so they must stay stable.
   await db.client.createMany({
     data: [
       {
@@ -151,7 +173,7 @@ export async function seedDemoData(db: DemoDb): Promise<void> {
   await db.equipmentUnit.create({
     data: {
       id: PLAYGROUND_UNIT_ID,
-      modelId: id(305),
+      modelId: PLAYGROUND_MODEL_ID,
       serialNumber: 'PG-01',
       createdAt: today,
       updatedAt: today,

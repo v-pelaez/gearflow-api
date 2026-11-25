@@ -25,3 +25,20 @@ export const todayUtc = (): Date => {
   const now = new Date();
   return new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
 };
+
+/**
+ * Model + quantity lines covering the given units. Only exact when the units are the sole free
+ * ones of their models (the allocator, not the caller, picks the units).
+ */
+export async function itemsForUnits(
+  prisma: PrismaService,
+  unitIds: string[],
+): Promise<{ modelId: string; quantity: number }[]> {
+  const units = await prisma.equipmentUnit.findMany({
+    where: { id: { in: unitIds } },
+    select: { modelId: true },
+  });
+  const counts = new Map<string, number>();
+  for (const { modelId } of units) counts.set(modelId, (counts.get(modelId) ?? 0) + 1);
+  return [...counts].map(([modelId, quantity]) => ({ modelId, quantity }));
+}

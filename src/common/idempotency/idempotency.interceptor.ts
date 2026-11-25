@@ -7,13 +7,18 @@ import {
   NestInterceptor,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { catchError, from, mergeMap, Observable, of, throwError } from 'rxjs';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../decorators/current-user.decorator';
-import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_KEY_MAX_LENGTH } from './constants';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_MAX_LENGTH,
+  IDEMPOTENCY_REQUIRED_KEY,
+} from './constants';
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ACQUIRE_ATTEMPTS = 3;
@@ -41,7 +46,10 @@ type Acquired = { kind: 'owner'; id: string } | { kind: 'replay'; status: number
 
 @Injectable()
 export class IdempotencyInterceptor implements NestInterceptor {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const http = context.switchToHttp();
@@ -49,7 +57,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const response = http.getResponse<Response>();
 
     const raw = request.headers[IDEMPOTENCY_KEY_HEADER.toLowerCase()];
-    if (raw === undefined) return next.handle();
+    if (raw === undefined) {
+      const required = this.reflector.get<boolean | undefined>(
+        IDEMPOTENCY_REQUIRED_KEY,
+        context.getHandler(),
+      );
+      if (required) throw new BadRequestException(`${IDEMPOTENCY_KEY_HEADER} header is required`);
+      return next.handle();
+    }
     const key = Array.isArray(raw) ? raw.join(',') : raw;
     if (key.length === 0 || key.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
       throw new BadRequestException(

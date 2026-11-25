@@ -36,6 +36,7 @@ const EXPECTED_ROUTES: [string, string][] = [
   ['get', '/maintenance/{id}'],
   ['patch', '/maintenance/{id}/complete'],
   ['get', '/audit-logs'],
+  ['post', '/web-orders'],
   ['post', '/demo/reset'],
 ];
 

@@ -9,6 +9,8 @@ import { Prisma } from '../../generated/prisma/client';
 import type { RentalOrderStatus } from '../../generated/prisma/enums';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { availableUnitsQuery } from '../units/availability.query';
+import { allocateUnits, lockModelUnits, retryOnExclusionViolation } from './domain/allocation';
 import {
   computeBlockedRange,
   computeExpectedEndAt,
@@ -54,7 +56,7 @@ interface TransitionOptions {
   actorId: string;
   action: string;
   /** Runs inside the transaction, after the transition was validated and before the status write. */
-  apply?: (ctx: TransitionContext) => Promise<void>;
+  apply?: (ctx: TransitionContext) => Promise<Prisma.InputJsonObject | void>;
 }
 
 const parseDate = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
@@ -74,52 +76,151 @@ export class RentalsService {
       throw new BadRequestException('startDate must not be after endDate');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const client = await tx.client.findUnique({ where: { id: dto.clientId } });
-      if (!client) throw new NotFoundException('Client not found');
-      if (!client.isActive) throw new ConflictException('Client is not active');
+    const modelIds = dto.items.map((i) => i.modelId);
+    if (new Set(modelIds).size !== modelIds.length) {
+      throw new BadRequestException('items must not repeat an equipment model');
+    }
 
-      const units = await tx.equipmentUnit.findMany({
-        where: { id: { in: dto.unitIds } },
-        include: { model: { select: { maintenanceDays: true } } },
-      });
-      const found = new Set(units.map((u) => u.id));
-      const missing = dto.unitIds.filter((id) => !found.has(id));
-      if (missing.length > 0) {
-        throw new NotFoundException(`Equipment units not found: ${missing.join(', ')}`);
-      }
-      const retired = units.filter((u) => u.status === 'RETIRED');
-      if (retired.length > 0) {
-        throw new ConflictException(
-          `Equipment units are retired: ${retired.map((u) => u.id).join(', ')}`,
-        );
-      }
+    // Each attempt needs a fresh transaction: a 23P01 aborts the one it happened in.
+    return retryOnExclusionViolation(() =>
+      this.prisma.$transaction(async (tx) => {
+        const client = await tx.client.findUnique({ where: { id: dto.clientId } });
+        if (!client) throw new NotFoundException('Client not found');
+        if (!client.isActive) throw new ConflictException('Client is not active');
 
-      const order = await tx.rentalOrder.create({
-        data: {
+        const order = await this.insertDraft(tx, {
           clientId: client.id,
           startDate,
           endDate,
-          createdById: actorId,
-          items: {
-            create: units.map((unit) => ({
-              equipmentUnitId: unit.id,
-              isActive: false,
-              ...computeBlockedRange(startDate, endDate, unit.model.maintenanceDays),
-            })),
-          },
-        },
-        include: orderWithItems,
-      });
-      await this.audit.record(tx, {
-        entityType: ENTITY_TYPE,
-        entityId: order.id,
-        action: 'CREATED',
-        newState: this.snapshot(order),
-        performedById: actorId,
-      });
-      return this.present(order);
+          items: dto.items,
+          source: 'STAFF',
+          actorId,
+        });
+        return this.present(order);
+      }),
+    );
+  }
+
+  /**
+   * Web channel entry point: allocates, activates the blocked ranges and confirms in a single
+   * transaction, so a shortage leaves nothing behind. The client is resolved by tax ID.
+   */
+  async createConfirmedWebOrder(
+    input: {
+      taxId: string;
+      startDate: string;
+      endDate: string;
+      items: { modelId: string; quantity: number }[];
+      notes?: string | undefined;
+    },
+    actorId: string,
+  ) {
+    const startDate = parseDate(input.startDate);
+    const endDate = parseDate(input.endDate);
+    if (startDate > endDate) {
+      throw new BadRequestException('startDate must not be after endDate');
+    }
+    const modelIds = input.items.map((i) => i.modelId);
+    if (new Set(modelIds).size !== modelIds.length) {
+      throw new BadRequestException('items must not repeat an equipment model');
+    }
+
+    return retryOnExclusionViolation(() =>
+      this.prisma.$transaction(async (tx) => {
+        const client = await tx.client.findUnique({ where: { taxId: input.taxId.trim() } });
+        if (!client) throw new NotFoundException('Client not found');
+        if (!client.isActive) throw new ConflictException('Client is not active');
+
+        const metadata = { source: 'WEB' };
+        const draft = await this.insertDraft(tx, {
+          clientId: client.id,
+          startDate,
+          endDate,
+          items: input.items,
+          source: 'WEB',
+          notes: input.notes,
+          actorId,
+          metadata,
+        });
+
+        // Items are activated in unit-id order so concurrent requests lock rows consistently.
+        for (const item of [...draft.items].sort((a, b) =>
+          a.equipmentUnitId < b.equipmentUnitId ? -1 : 1,
+        )) {
+          await tx.rentalOrderItem.update({ where: { id: item.id }, data: { isActive: true } });
+        }
+        await tx.rentalOrder.update({ where: { id: draft.id }, data: { status: 'CONFIRMED' } });
+        const confirmed = await tx.rentalOrder.findUniqueOrThrow({
+          where: { id: draft.id },
+          include: orderWithItems,
+        });
+        await this.audit.record(tx, {
+          entityType: ENTITY_TYPE,
+          entityId: draft.id,
+          action: 'CONFIRMED',
+          previousState: this.snapshot(draft),
+          newState: this.snapshot(confirmed),
+          performedById: actorId,
+          metadata,
+        });
+        return this.present(confirmed);
+      }),
+    );
+  }
+
+  /** Allocates units and inserts a DRAFT order with inactive items plus its CREATED audit row. */
+  private async insertDraft(
+    tx: Prisma.TransactionClient,
+    input: {
+      clientId: string;
+      startDate: Date;
+      endDate: Date;
+      items: readonly { modelId: string; quantity: number }[];
+      source: 'STAFF' | 'WEB';
+      notes?: string | undefined;
+      actorId: string;
+      metadata?: Prisma.InputJsonObject;
+    },
+  ): Promise<OrderWithItems> {
+    const allocations = await allocateUnits(tx, {
+      startDate: isoDate(input.startDate),
+      endDate: isoDate(input.endDate),
+      lines: input.items,
     });
+    const unitIds = allocations.flatMap((a) => a.unitIds);
+    const units = await tx.equipmentUnit.findMany({
+      where: { id: { in: unitIds } },
+      orderBy: { id: 'asc' },
+      include: { model: { select: { maintenanceDays: true } } },
+    });
+
+    const order = await tx.rentalOrder.create({
+      data: {
+        clientId: input.clientId,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        source: input.source,
+        createdById: input.actorId,
+        ...(input.notes !== undefined && { notes: input.notes }),
+        items: {
+          create: units.map((unit) => ({
+            equipmentUnitId: unit.id,
+            isActive: false,
+            ...computeBlockedRange(input.startDate, input.endDate, unit.model.maintenanceDays),
+          })),
+        },
+      },
+      include: orderWithItems,
+    });
+    await this.audit.record(tx, {
+      entityType: ENTITY_TYPE,
+      entityId: order.id,
+      action: 'CREATED',
+      newState: this.snapshot(order),
+      performedById: input.actorId,
+      ...(input.metadata && { metadata: input.metadata }),
+    });
+    return order;
   }
 
   async list(query: ListRentalsQueryDto) {
@@ -129,6 +230,7 @@ export class RentalsService {
     const where: Prisma.RentalOrderWhereInput = {
       ...(query.status && { status: query.status }),
       ...(query.clientId && { clientId: query.clientId }),
+      ...(query.source && { source: query.source }),
       // Overlap test: the order starts before the window ends and ends after it starts.
       ...(query.to && { startDate: { lte: parseDate(query.to) } }),
       ...(query.from && { endDate: { gte: parseDate(query.from) } }),
@@ -157,49 +259,88 @@ export class RentalsService {
   }
 
   confirm(orderId: string, actorId: string) {
-    return this.transition({
-      orderId,
-      to: 'CONFIRMED',
-      actorId,
-      action: 'CONFIRMED',
-      apply: async ({ tx, order }) => {
-        const unitIds = order.items.map((i) => i.equipmentUnitId);
-        const blockers = await tx.maintenanceLog.findMany({
-          where: {
-            equipmentUnitId: { in: unitIds },
-            status: 'OPEN',
-            expectedEndAt: { gt: order.startDate },
-          },
-          select: { equipmentUnitId: true },
-        });
-        const retired = order.items.filter((i) => i.equipmentUnit.status === 'RETIRED');
-        if (retired.length > 0 || blockers.length > 0) {
-          const ids = new Set([
-            ...retired.map((i) => i.equipmentUnitId),
-            ...blockers.map((b) => b.equipmentUnitId),
-          ]);
-          throw new ConflictException(
-            `Equipment units unavailable (retired or under maintenance): ${[...ids].join(', ')}`,
-          );
-        }
+    // The retry reopens the transaction and re-reads availability after losing a race (23P01).
+    return retryOnExclusionViolation(() =>
+      this.transition({
+        orderId,
+        to: 'CONFIRMED',
+        actorId,
+        action: 'CONFIRMED',
+        apply: async ({ tx, order }) => {
+          const startDate = isoDate(order.startDate);
+          const endDate = isoDate(order.endDate);
 
-        // Items are sorted by unit id so concurrent confirms lock rows in the same order and
-        // cannot deadlock; the exclusion constraint then rejects the loser with 23P01 (409).
-        for (const item of order.items) {
-          await tx.rentalOrderItem.update({
-            where: { id: item.id },
-            data: {
-              isActive: true,
-              ...computeBlockedRange(
-                order.startDate,
-                order.endDate,
-                item.equipmentUnit.model.maintenanceDays,
-              ),
-            },
+          const free = new Set<string>();
+          const modelIds = [...new Set(order.items.map((i) => i.equipmentUnit.modelId))];
+          // Locking before the free check keeps it from reading a state a concurrent confirm is about to change.
+          await lockModelUnits(tx, modelIds);
+          for (const modelId of modelIds) {
+            const rows = await tx.$queryRaw<{ id: string }[]>(
+              availableUnitsQuery(startDate, endDate, modelId),
+            );
+            for (const row of rows) free.add(row.id);
+          }
+
+          // The order's own items are inactive, so they never block themselves in the query.
+          const lost = order.items.filter((i) => !free.has(i.equipmentUnitId));
+          const finalUnit = new Map(order.items.map((i) => [i.id, i.equipmentUnitId]));
+          const reallocated: { itemId: string; fromUnitId: string; toUnitId: string }[] = [];
+          if (lost.length > 0) {
+            const byModel = new Map<string, typeof lost>();
+            for (const item of lost) {
+              const list = byModel.get(item.equipmentUnit.modelId) ?? [];
+              list.push(item);
+              byModel.set(item.equipmentUnit.modelId, list);
+            }
+            const lines = [...byModel].map(([modelId, items]) => ({
+              modelId,
+              quantity: items.length,
+            }));
+            // Excluding every unit of the order keeps the kept ones from being picked twice.
+            const allocations = await allocateUnits(tx, {
+              startDate,
+              endDate,
+              lines,
+              excludeUnitIds: order.items.map((i) => i.equipmentUnitId),
+            });
+            for (const allocation of allocations) {
+              byModel.get(allocation.modelId)!.forEach((item, index) => {
+                const toUnitId = allocation.unitIds[index]!;
+                finalUnit.set(item.id, toUnitId);
+                reallocated.push({ itemId: item.id, fromUnitId: item.equipmentUnitId, toUnitId });
+              });
+            }
+          }
+
+          const toUnits = await tx.equipmentUnit.findMany({
+            where: { id: { in: [...finalUnit.values()] } },
+            select: { id: true, model: { select: { maintenanceDays: true } } },
           });
-        }
-      },
-    });
+          const maintenanceDays = new Map(toUnits.map((u) => [u.id, u.model.maintenanceDays]));
+
+          // Updates run in unit-id order so concurrent confirms lock rows in the same order and
+          // cannot deadlock; the exclusion constraint then rejects the loser with 23P01.
+          const updates = order.items
+            .map((item) => ({ item, unitId: finalUnit.get(item.id)! }))
+            .sort((a, b) => (a.unitId < b.unitId ? -1 : a.unitId > b.unitId ? 1 : 0));
+          for (const { item, unitId } of updates) {
+            await tx.rentalOrderItem.update({
+              where: { id: item.id },
+              data: {
+                equipmentUnitId: unitId,
+                isActive: true,
+                ...computeBlockedRange(
+                  order.startDate,
+                  order.endDate,
+                  maintenanceDays.get(unitId) ?? 0,
+                ),
+              },
+            });
+          }
+          return { reallocated };
+        },
+      }),
+    );
   }
 
   cancel(orderId: string, actorId: string) {
@@ -331,8 +472,9 @@ export class RentalsService {
   }
 
   /**
-   * Replaces the unit of one item on a CONFIRMED order. The model is unchanged, so the blocked
-   * range stays valid; the exclusion constraint rejects the swap if the new unit is booked.
+   * Replaces the unit of one item on a DRAFT or CONFIRMED order. The model is unchanged, so the
+   * blocked range stays valid. A DRAFT holds nothing yet, so availability is only checked at
+   * confirmation; on CONFIRMED the exclusion constraint rejects the swap if the new unit is booked.
    */
   swapUnit(orderId: string, itemId: string, dto: SwapUnitDto, actorId: string) {
     return this.prisma.$transaction(async (tx) => {
@@ -344,9 +486,9 @@ export class RentalsService {
         where: { id: orderId },
         include: orderWithItems,
       });
-      if (order.status !== 'CONFIRMED') {
+      if (order.status !== 'CONFIRMED' && order.status !== 'DRAFT') {
         throw new ConflictException(
-          `Only CONFIRMED orders can swap units (order is ${order.status})`,
+          `Only DRAFT or CONFIRMED orders can swap units (order is ${order.status})`,
         );
       }
       const item = order.items.find((i) => i.id === itemId);
@@ -360,7 +502,14 @@ export class RentalsService {
       if (target.modelId !== item.equipmentUnit.modelId) {
         throw new BadRequestException('The replacement unit must have the same equipment model');
       }
-      if (target.status !== 'OPERATIONAL') {
+      if (order.items.some((i) => i.equipmentUnitId === target.id)) {
+        throw new ConflictException('The unit is already in this order');
+      }
+      if (order.status === 'DRAFT') {
+        if (target.status === 'RETIRED') {
+          throw new ConflictException('Equipment unit is retired');
+        }
+      } else if (target.status !== 'OPERATIONAL') {
         throw new ConflictException(`Equipment unit is not operational (${target.status})`);
       }
 
@@ -410,7 +559,7 @@ export class RentalsService {
         throw error;
       }
 
-      await options.apply?.({ tx, order });
+      const metadata = await options.apply?.({ tx, order });
       await tx.rentalOrder.update({ where: { id: order.id }, data: { status: options.to } });
 
       const updated = await tx.rentalOrder.findUniqueOrThrow({
@@ -424,6 +573,7 @@ export class RentalsService {
         previousState: this.snapshot(order),
         newState: this.snapshot(updated),
         performedById: options.actorId,
+        ...(metadata && { metadata }),
       });
       return this.present(updated);
     });

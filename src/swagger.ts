@@ -52,6 +52,7 @@ export function setupSwagger(app: INestApplication): void {
       .setDescription(SWAGGER_DESCRIPTION)
       .setVersion('0.1.0')
       .addBearerAuth()
+      .addApiKey({ type: 'apiKey', in: 'header', name: 'X-Api-Key' }, 'api-key')
       .build(),
   );
   // Swagger UI is replaced by Scalar; only the raw JSON/YAML endpoints are kept from SwaggerModule.

@@ -4,7 +4,7 @@ import type { UserRole } from '../src/generated/prisma/enums';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetThrottler } from './utils/app';
 import { truncateAll } from './utils/db';
-import { API, createUserToken, todayUtc } from './utils/fixtures';
+import { API, createUserToken, itemsForUnits, todayUtc } from './utils/fixtures';
 
 const DAY_MS = 86_400_000;
 
@@ -38,7 +38,12 @@ describe('Rentals logistics', () => {
     const created = await http()
       .post(`${API}/rentals`)
       .set(auth('MANAGER'))
-      .send({ clientId, startDate: '2030-03-01', endDate: '2030-03-03', unitIds })
+      .send({
+        clientId,
+        startDate: '2030-03-01',
+        endDate: '2030-03-03',
+        items: await itemsForUnits(prisma, unitIds),
+      })
       .expect(201);
     const id = (created.body as { id: string }).id;
     await step(id, 'confirm', 'MANAGER').expect(200);
@@ -188,7 +193,7 @@ describe('Rentals logistics', () => {
         clientId,
         startDate: '2030-03-01',
         endDate: '2030-03-03',
-        unitIds: [damagedUnit],
+        items: await itemsForUnits(prisma, [damagedUnit]),
       })
       .expect(201);
     const id = (created.body as { id: string }).id;

@@ -20,6 +20,8 @@ const envSchema = z
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
+    // Shared secret of the simulated storefront (X-Api-Key).
+    WEB_CHANNEL_API_KEY: z.string().min(32),
     DEMO_MODE: booleanString,
     DEMO_RESET_TOKEN: z.string().min(1).optional(),
   })

@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/pagination';
-import { RentalOrderStatus } from '../../../generated/prisma/enums';
+import { OrderSource, RentalOrderStatus } from '../../../generated/prisma/enums';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -10,6 +10,11 @@ export class ListRentalsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(RentalOrderStatus)
   status?: RentalOrderStatus;
+
+  @ApiPropertyOptional({ enum: OrderSource })
+  @IsOptional()
+  @IsEnum(OrderSource)
+  source?: OrderSource;
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()

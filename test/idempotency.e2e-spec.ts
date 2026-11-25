@@ -9,7 +9,7 @@ describe('Idempotency-Key on POST /rentals', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
   let clientId: string;
-  let unitId: string;
+  let modelId: string;
   let managerToken: string;
   let adminToken: string;
 
@@ -24,7 +24,7 @@ describe('Idempotency-Key on POST /rentals', () => {
     clientId,
     startDate: '2026-03-01',
     endDate,
-    unitIds: [unitId],
+    items: [{ modelId, quantity: 1 }],
   });
   const orderCount = () => prisma.rentalOrder.count();
 
@@ -50,9 +50,8 @@ describe('Idempotency-Key on POST /rentals', () => {
     const model = await prisma.equipmentModel.create({
       data: { sku: 'SKU1', name: 'Drill', category: 'Tools', maintenanceDays: 2 },
     });
-    unitId = (
-      await prisma.equipmentUnit.create({ data: { modelId: model.id, serialNumber: 'SN1' } })
-    ).id;
+    modelId = model.id;
+    await prisma.equipmentUnit.create({ data: { modelId: model.id, serialNumber: 'SN1' } });
   });
 
   it('behaves as before without the header', async () => {
@@ -80,8 +79,8 @@ describe('Idempotency-Key on POST /rentals', () => {
 
   it('treats a reordered JSON body as the same request', async () => {
     const first = await post(managerToken, 'key-1', payload()).expect(201);
-    const { clientId: c, startDate, endDate, unitIds } = payload();
-    const second = await post(managerToken, 'key-1', { unitIds, endDate, startDate, clientId: c });
+    const { clientId: c, startDate, endDate, items } = payload();
+    const second = await post(managerToken, 'key-1', { items, endDate, startDate, clientId: c });
     expect(second.status).toBe(201);
     expect(second.body).toEqual(first.body);
     expect(await orderCount()).toBe(1);

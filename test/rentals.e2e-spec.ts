@@ -14,6 +14,7 @@ describe('Rentals', () => {
   let prisma: PrismaService;
   let clientId: string;
   let unitId: string;
+  let modelId: string;
   const tokens: Record<string, string> = {};
 
   const http = () => request(app.getHttpServer());
@@ -29,11 +30,16 @@ describe('Rentals', () => {
     return user;
   };
 
-  const createDraft = (startDate: string, endDate: string, unitIds = [unitId], cid = clientId) =>
+  const createDraft = (
+    startDate: string,
+    endDate: string,
+    items: unknown = [{ modelId, quantity: 1 }],
+    cid = clientId,
+  ) =>
     http()
       .post(`${API}/rentals`)
       .set(auth('MANAGER'))
-      .send({ clientId: cid, startDate, endDate, unitIds });
+      .send({ clientId: cid, startDate, endDate, items });
 
   const draftId = async (startDate: string, endDate: string) =>
     ((await createDraft(startDate, endDate).expect(201)).body as { id: string }).id;
@@ -74,6 +80,7 @@ describe('Rentals', () => {
     const model = await prisma.equipmentModel.create({
       data: { sku: 'SKU1', name: 'Drill', category: 'Tools', maintenanceDays: 2 },
     });
+    modelId = model.id;
     unitId = (
       await prisma.equipmentUnit.create({ data: { modelId: model.id, serialNumber: 'SN1' } })
     ).id;
@@ -111,21 +118,91 @@ describe('Rentals', () => {
       await createDraft('2026-03-05', '2026-03-03').expect(400);
     });
 
-    it('validates unitIds: empty and duplicates 400, unknown 404, retired 409', async () => {
+    it('validates items: empty, repeated model, bad quantity 400; unknown model 404', async () => {
+      const line = (quantity: number, id = modelId) => ({ modelId: id, quantity });
       await createDraft('2026-03-01', '2026-03-03', []).expect(400);
-      await createDraft('2026-03-01', '2026-03-03', [unitId, unitId]).expect(400);
+      await createDraft('2026-03-01', '2026-03-03', [line(1), line(1)]).expect(400);
+      await createDraft('2026-03-01', '2026-03-03', [line(0)]).expect(400);
+      await createDraft('2026-03-01', '2026-03-03', [line(21)]).expect(400);
+      await createDraft('2026-03-01', '2026-03-03', [line(1.5)]).expect(400);
       await createDraft('2026-03-01', '2026-03-03', [
-        '0198a000-0000-7000-8000-000000000000',
+        line(1, '0198a000-0000-7000-8000-000000000000'),
       ]).expect(404);
-      await prisma.equipmentUnit.update({ where: { id: unitId }, data: { status: 'RETIRED' } });
-      await createDraft('2026-03-01', '2026-03-03').expect(409);
+    });
+
+    it('rejects the retired unitIds payload with 400', async () => {
+      await http()
+        .post(`${API}/rentals`)
+        .set(auth('MANAGER'))
+        .send({ clientId, startDate: '2026-03-01', endDate: '2026-03-03', unitIds: [unitId] })
+        .expect(400);
+    });
+
+    it('allocates units of the requested model and shows serial numbers and source', async () => {
+      const other = await prisma.equipmentModel.create({
+        data: { sku: 'SKU2', name: 'Saw', category: 'Tools', maintenanceDays: 0 },
+      });
+      await prisma.equipmentUnit.create({ data: { modelId: other.id, serialNumber: 'SW1' } });
+      await prisma.equipmentUnit.create({ data: { modelId: modelId, serialNumber: 'SN2' } });
+      const res = await createDraft('2026-03-01', '2026-03-03', [
+        { modelId, quantity: 2 },
+        { modelId: other.id, quantity: 1 },
+      ]).expect(201);
+      const body = res.body as {
+        source: string;
+        items: { equipmentUnit: { serialNumber: string } }[];
+      };
+      expect(body.source).toBe('STAFF');
+      expect(body.items.map((i) => i.equipmentUnit.serialNumber).sort()).toEqual([
+        'SN1',
+        'SN2',
+        'SW1',
+      ]);
+    });
+
+    it('answers 409 with shortages and writes nothing when any line is short', async () => {
+      const other = await prisma.equipmentModel.create({
+        data: { sku: 'SKU2', name: 'Saw', category: 'Tools', maintenanceDays: 0 },
+      });
+      const res = await createDraft('2026-03-01', '2026-03-03', [
+        { modelId, quantity: 1 },
+        { modelId: other.id, quantity: 2 },
+      ]).expect(409);
+      expect((res.body as { shortages: unknown }).shortages).toEqual([
+        { modelId: other.id, requested: 2, available: 0 },
+      ]);
+      expect(await prisma.rentalOrder.count()).toBe(0);
+    });
+
+    it('books the last unit of a model for exactly one of parallel requests', async () => {
+      // A DRAFT holds nothing, so a request that starts after another one committed may still get
+      // a draft; the guarantee is that only one of them can ever hold the unit.
+      const results = await Promise.all(
+        Array.from({ length: 6 }, async () => {
+          const created = await createDraft('2026-03-01', '2026-03-03');
+          if (created.status !== 201) return { created: created.status, confirmed: 0 };
+          const id = (created.body as { id: string }).id;
+          return { created: 201, confirmed: (await confirm(id)).status };
+        }),
+      );
+      expect(results.filter((r) => r.created >= 500 || r.confirmed >= 500)).toEqual([]);
+      expect(results.filter((r) => r.created !== 201 && r.created !== 409)).toEqual([]);
+      expect(results.filter((r) => r.confirmed === 200)).toHaveLength(1);
+      expect(
+        await prisma.rentalOrderItem.count({ where: { equipmentUnitId: unitId, isActive: true } }),
+      ).toBe(1);
     });
 
     it('forbids WAREHOUSE with 403', async () => {
       await http()
         .post(`${API}/rentals`)
         .set(auth('WAREHOUSE'))
-        .send({ clientId, startDate: '2026-03-01', endDate: '2026-03-03', unitIds: [unitId] })
+        .send({
+          clientId,
+          startDate: '2026-03-01',
+          endDate: '2026-03-03',
+          items: [{ modelId, quantity: 1 }],
+        })
         .expect(403);
     });
   });
@@ -184,6 +261,42 @@ describe('Rentals', () => {
       expect(item.blockedUntil.toISOString().slice(0, 10)).toBe('2026-03-08');
     });
 
+    it('re-allocates a lost unit on confirm and records it in the audit metadata', async () => {
+      const spare = (await prisma.equipmentUnit.create({ data: { modelId, serialNumber: 'SN2' } }))
+        .id;
+      const id = await draftId('2026-03-01', '2026-03-03');
+      const before = await prisma.rentalOrderItem.findFirstOrThrow({
+        where: { rentalOrderId: id },
+      });
+      const from = before.equipmentUnitId;
+      await prisma.equipmentUnit.update({ where: { id: from }, data: { status: 'RETIRED' } });
+
+      const res = await confirm(id).expect(200);
+      const toUnit = from === unitId ? spare : unitId;
+      expect((res.body as { items: { equipmentUnitId: string }[] }).items[0].equipmentUnitId).toBe(
+        toUnit,
+      );
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: { entityId: id, action: 'CONFIRMED' },
+      });
+      expect(log.metadata).toEqual({
+        reallocated: [{ itemId: before.id, fromUnitId: from, toUnitId: toUnit }],
+      });
+    });
+
+    it('lists and filters by source', async () => {
+      const id = await draftId('2026-03-01', '2026-03-03');
+      const staff = await http()
+        .get(`${API}/rentals?source=STAFF`)
+        .set(auth('WAREHOUSE'))
+        .expect(200);
+      const rows = (staff.body as { data: { id: string; source: string }[] }).data;
+      expect(rows).toEqual([expect.objectContaining({ id, source: 'STAFF' })]);
+      const web = await http().get(`${API}/rentals?source=WEB`).set(auth('WAREHOUSE')).expect(200);
+      expect((web.body as { data: unknown[] }).data).toEqual([]);
+      await http().get(`${API}/rentals?source=OTHER`).set(auth('WAREHOUSE')).expect(400);
+    });
+
     it('rejects confirm when a unit is retired or under open maintenance', async () => {
       const id = await draftId('2026-03-01', '2026-03-03');
       await prisma.maintenanceLog.create({
@@ -193,7 +306,10 @@ describe('Rentals', () => {
           expectedEndAt: new Date('2026-03-02'),
         },
       });
-      await confirm(id).expect(409);
+      const res = await confirm(id).expect(409);
+      expect((res.body as { shortages: unknown }).shortages).toEqual([
+        { modelId, requested: 1, available: 0 },
+      ]);
       await prisma.maintenanceLog.deleteMany();
       await prisma.equipmentUnit.update({ where: { id: unitId }, data: { status: 'RETIRED' } });
       await confirm(id).expect(409);
@@ -226,9 +342,13 @@ describe('Rentals', () => {
 
     it('honours the maintenance buffer: 4..5 conflicts, 6..8 is free', async () => {
       const first = await draftId('2026-03-01', '2026-03-03');
+      const tooSoon = await draftId('2026-03-04', '2026-03-05');
+      const after = await draftId('2026-03-06', '2026-03-08');
       await confirm(first).expect(200);
-      await confirm(await draftId('2026-03-04', '2026-03-05')).expect(409);
-      await confirm(await draftId('2026-03-06', '2026-03-08')).expect(200);
+      await confirm(tooSoon).expect(409);
+      await confirm(after).expect(200);
+      // A new order cannot even be drafted inside the buffer: nothing is free.
+      await createDraft('2026-03-04', '2026-03-05').expect(409);
     });
 
     it('frees the dates on cancel so a conflicting order can then be confirmed', async () => {

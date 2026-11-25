@@ -14,6 +14,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { HealthModule } from './modules/health/health.module';
+import { WebOrdersModule } from './modules/web-orders/web-orders.module';
 import { UnitsModule } from './modules/units/units.module';
 import { ModelsModule } from './modules/models/models.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
@@ -40,6 +41,7 @@ import { PrismaModule } from './prisma/prisma.module';
               'req.headers.authorization',
               'req.headers.cookie',
               'req.headers["x-demo-reset-token"]',
+              'req.headers["x-api-key"]',
               'req.body.password',
               'req.body.refreshToken',
             ],
@@ -64,6 +66,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ModelsModule,
     ClientsModule,
     RentalsModule,
+    WebOrdersModule,
     ...(isDemoModeEnabled() ? [DemoModule] : []),
     MaintenanceModule,
   ],

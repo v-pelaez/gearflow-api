@@ -17,6 +17,8 @@ export interface ErrorBody {
   statusCode: number;
   error: string;
   message: string | string[];
+  /** Present on allocation conflicts: which models fell short and by how much. */
+  shortages?: unknown;
   path: string;
   timestamp: string;
   requestId: string;
@@ -50,10 +52,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let status: number;
     let message: string | string[];
+    let shortages: unknown;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       message = httpMessage(exception);
+      const raw = exception.getResponse();
+      if (typeof raw === 'object') shortages = (raw as { shortages?: unknown }).shortages;
     } else {
       const mapped = mapDatabaseError(exception);
       if (mapped) {
@@ -72,6 +77,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       error: STATUS_CODES[status] ?? 'Error',
       message,
+      ...(shortages !== undefined && { shortages }),
       path: request.originalUrl,
       timestamp: new Date().toISOString(),
       requestId,

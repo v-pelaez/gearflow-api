@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { RentalOrderStatus, UnitStatus } from '../../../generated/prisma/enums';
+import { OrderSource, RentalOrderStatus, UnitStatus } from '../../../generated/prisma/enums';
 
 export class RentalClientDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -30,6 +30,7 @@ export class RentalOrderDto {
   @ApiProperty({ example: '2026-03-01' }) startDate!: string;
   @ApiProperty({ example: '2026-03-03' }) endDate!: string;
   @ApiProperty({ enum: RentalOrderStatus }) status!: RentalOrderStatus;
+  @ApiProperty({ enum: OrderSource }) source!: OrderSource;
   @ApiProperty({ format: 'uuid' }) createdById!: string;
   @ApiPropertyOptional({ nullable: true }) notes!: string | null;
   @ApiProperty() createdAt!: Date;
