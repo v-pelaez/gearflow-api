@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gearflow
+      POSTGRES_PASSWORD: gearflow
+      POSTGRES_DB: gearflow
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # TCP check: on a fresh volume the init-time server only listens on the unix socket, so a socket check reports healthy too early.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U gearflow -d gearflow']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # Seeds demo data on first start and whenever it is older than 12h; reset externally via POST /demo/reset.
+      DEMO_MODE: 'true'
+      # Documented demo default; set a real secret outside demos.
+      WEB_CHANNEL_API_KEY: ${WEB_CHANNEL_API_KEY:-demo-web-channel-api-key-change-me-0123456789}
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-change-me-demo-reset-token}
+      DATABASE_URL: postgresql://gearflow:gearflow@postgres:5432/gearflow
+    ports:
+      - '${PORT:-3000}:3000'
+    restart: on-failure
+    command: sh -c "npx prisma migrate deploy && node dist/main"
+
+volumes:
+  pgdata:
