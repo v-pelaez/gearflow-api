@@ -9,16 +9,6 @@ impossible to book the same unit twice for overlapping dates, even under concurr
 Features: JWT auth with per-session refresh tokens and four roles, equipment catalog, clients, a rental order
 state machine (draft to returned), automatic post-rental maintenance, audit log, and a self-resetting demo mode.
 
-## Public demo
-
-<!-- PLACEHOLDER: the deployment ticket fills in the public URLs below. -->
-
-- API: _to be filled by the deployment ticket_
-- API reference (Scalar): _to be filled by the deployment ticket_
-
-> The demo runs on a free tier that sleeps when idle: the **first request after inactivity can take ~30-50 s**
-> (cold start). Later requests are fast.
-
 ## Quick start
 
 Requirements: Docker.
@@ -47,8 +37,6 @@ It only exists when the server runs with `DEMO_MODE=true` (which also needs `DEM
 already sets both, so `http://localhost:3000/demo` works out of the box.
 
 ![Double-booking playground after a 5-way race: one request wins, four get 409](docs/playground.png)
-
-<!-- GIF PLACEHOLDER: the owner records a short GIF of a race and embeds it here, e.g. ![race](docs/playground.gif) -->
 
 ## Demo credentials
 
