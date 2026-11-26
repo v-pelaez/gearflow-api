@@ -23,14 +23,14 @@ interface Row {
 function setup() {
   const rows = new Map<string, Row>();
   const refreshToken = {
-    create: jest.fn(({ data }: { data: Row }) => {
+    create: vi.fn(({ data }: { data: Row }) => {
       rows.set(data.id, { ...data, revokedAt: null });
       return Promise.resolve(data);
     }),
-    findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+    findUnique: vi.fn(({ where }: { where: { id: string } }) =>
       Promise.resolve(rows.get(where.id) ?? null),
     ),
-    updateMany: jest.fn(({ where }: { where: { id: string; revokedAt: null } }) => {
+    updateMany: vi.fn(({ where }: { where: { id: string; revokedAt: null } }) => {
       const row = rows.get(where.id);
       if (!row || row.revokedAt !== null) return Promise.resolve({ count: 0 });
       row.revokedAt = new Date();

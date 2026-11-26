@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { extractSqlState } from '../../../common/filters/postgres-error';
+import { extractSqlState, PG_EXCLUSION_VIOLATION } from '../../../common/filters/postgres-error';
 import { Prisma } from '../../../generated/prisma/client';
 import { availableUnitsQuery, type AvailableUnitRow } from '../../units/availability.query';
 
@@ -175,7 +175,7 @@ export async function retryOnExclusionViolation<T>(work: () => Promise<T>): Prom
   try {
     return await work();
   } catch (err) {
-    if (extractSqlState(err) !== '23P01') throw err;
+    if (extractSqlState(err) !== PG_EXCLUSION_VIOLATION) throw err;
     return work();
   }
 }

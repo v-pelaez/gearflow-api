@@ -1,5 +1,15 @@
-// Plain numbers: @nestjs/common is ESM-only and this module is unit-tested under CJS Jest.
-const HttpStatus = { BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 } as const;
+import { HttpStatus } from '@nestjs/common';
+
+// Two code families reach us. `P####` codes are Prisma's own request errors; the five-character
+// SQLSTATEs are PostgreSQL's standard codes, surfaced through the driver adapter. Naming them keeps
+// the mapping below readable without knowing either catalogue.
+// https://www.prisma.io/docs/orm/reference/error-reference
+// https://www.postgresql.org/docs/current/errcodes-appendix.html
+export const PRISMA_UNIQUE_VIOLATION = 'P2002';
+export const PRISMA_RECORD_NOT_FOUND = 'P2025';
+export const PG_EXCLUSION_VIOLATION = '23P01';
+export const PG_UNIQUE_VIOLATION = '23505';
+export const PG_CHECK_VIOLATION = '23514';
 
 export interface MappedDatabaseError {
   status: number;
@@ -47,22 +57,22 @@ export function mapDatabaseError(error: unknown): MappedDatabaseError | undefine
   const prismaCode = extractPrismaCode(error);
   const sqlState = extractSqlState(error);
 
-  if (sqlState === '23P01') {
+  if (sqlState === PG_EXCLUSION_VIOLATION) {
     return {
       status: HttpStatus.CONFLICT,
       message: 'The equipment unit is already booked for an overlapping period',
     };
   }
-  if (sqlState === '23505' || prismaCode === 'P2002') {
+  if (sqlState === PG_UNIQUE_VIOLATION || prismaCode === PRISMA_UNIQUE_VIOLATION) {
     return {
       status: HttpStatus.CONFLICT,
       message: 'A resource with these unique values already exists',
     };
   }
-  if (prismaCode === 'P2025') {
+  if (prismaCode === PRISMA_RECORD_NOT_FOUND) {
     return { status: HttpStatus.NOT_FOUND, message: 'Resource not found' };
   }
-  if (sqlState === '23514') {
+  if (sqlState === PG_CHECK_VIOLATION) {
     return {
       status: HttpStatus.BAD_REQUEST,
       message: 'The data violates a database check constraint',

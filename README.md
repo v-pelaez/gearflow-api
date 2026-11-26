@@ -11,20 +11,28 @@ state machine (draft to returned), automatic post-rental maintenance, audit log,
 
 ## Quick start
 
-Requirements: Docker.
+Requirements: Docker. To work on the host instead: Node 26 (see `.nvmrc`) and npm >= 11.10.
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-- API: <http://localhost:3000/api/v1> (health: `/api/v1/health`)
+- API: <http://localhost:3000/api/v1> (readiness: `/api/v1/health`, liveness: `/api/v1/health/live`)
 - API reference ([Scalar](https://scalar.com), replaces Swagger UI): <http://localhost:3000/api/docs>; raw OpenAPI JSON at `/api/docs-json`
 - Double-booking playground: <http://localhost:3000/demo> (see [Playground](#playground))
 
 Compose starts PostgreSQL, applies migrations and runs the API with `DEMO_MODE=true`, which seeds demo data.
+**Liveness vs readiness.** `GET /health/live` only proves the process answers and never touches the database, so the image `HEALTHCHECK` uses it: restarting the API cannot fix a Postgres outage and would only cause a restart loop. `GET /health` also pings the database and is the readiness check. Docker Compose does not restart unhealthy containers, only exited ones (`restart: unless-stopped`); orchestrators such as Render, Koyeb, Kubernetes or ECS act on the health check. See [ADR 0024](docs/adr/0024-liveness-and-readiness-health-checks.md).
+
 To run on the host instead: start only Postgres (`docker compose up -d postgres`), then `npm ci`,
 `npx prisma migrate deploy` and `npm run start:dev`.
+
+### Supply-chain
+
+`.npmrc` sets `min-release-age=7`: `npm install` and `npm update` ignore package versions published less than
+7 days ago. Malicious releases are usually detected and pulled within hours or days, so the delay avoids them.
+It needs npm >= 11.10 (bundled with Node 26). `npm ci` installs the lockfile as is.
 
 ## Playground
 
@@ -35,6 +43,8 @@ exactly one `200`, the rest `409 Conflict` from the PostgreSQL `EXCLUDE` constra
 
 It only exists when the server runs with `DEMO_MODE=true` (which also needs `DEMO_RESET_TOKEN`); `docker compose up`
 already sets both, so `http://localhost:3000/demo` works out of the box.
+
+The demo is switched on or off in one place, `DemoModule.register()`, so production builds carry none of its routes ([0033](docs/adr/0033-self-contained-demo-module.md)).
 
 ![Double-booking playground after a 5-way race: one request wins, four get 409](docs/playground.png)
 
@@ -59,11 +69,11 @@ a unit swap and the web channel (success, shortage, idempotent replay, wrong key
 
 ## API overview
 
-Base path `/api/v1`. Everything except health, login, refresh and the demo reset needs a Bearer access token.
+Base path `/api/v1`. The version is part of the URL (Nest URI versioning, default v1) so a future v2 controller can coexist with v1 and legacy clients keep working. Everything except health, login, refresh and the demo reset needs a Bearer access token.
 
 | Area        | Endpoints                                                                                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Health      | `GET /health`                                                                                                                                               |
+| Health      | `GET /health`, `GET /health/live`                                                                                                                           |
 | Auth        | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`                                                                                               |
 | Models      | `GET /models`, `POST /models`                                                                                                                               |
 | Clients     | `GET /clients`, `POST /clients`, `PATCH /clients/:id`                                                                                                       |
@@ -119,11 +129,11 @@ Staff create orders with `POST /rentals` (JWT); `GET /rentals?source=STAFF|WEB` 
 - **Required `Idempotency-Key`.** Retries replay the stored response (`Idempotent-Replayed: true`); a missing key is rejected.
 - **Auto-confirmed.** The order is created already `CONFIRMED` with `source: WEB`, owned by the `web-channel@gearflow.system`
   user, with its units blocked. A shortage returns the same 409 with `shortages`.
-- **Throttled** to 20 requests per minute.
+- **Throttled** to 20 requests per minute, counted per IP (see [Rate limiting](#rate-limiting)).
 
 Trust assumption: the channel stands in for an authenticated storefront that already knows its customer's tax ID, so the
 API key authenticates the _storefront_, not the end customer. Customer accounts and login for the web channel are
-deliberately out of scope. Do not expose this endpoint to untrusted browsers, and keep the key server-side.
+deliberately out of scope (see [ADR 0027](docs/adr/0027-booking-by-model-and-web-channel.md)). Do not expose this endpoint to untrusted browsers, and keep the key server-side.
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/web-orders \
@@ -134,6 +144,15 @@ curl -X POST http://localhost:3000/api/v1/web-orders \
 
 Two cameras succeed (201); asking for 4 of the 3 demo cameras returns 409 with
 `"shortages": [{ "modelId": "...0301", "requested": 4, "available": 3 }]`. More in [`requests.http`](requests.http).
+
+### Rate limiting
+
+Two layers, so that one office behind a NAT does not share a single bucket and invalid tokens are not free:
+
+1. **Flood guard, before authentication:** 300 requests per minute per IP, for every request, including those with forged or expired tokens (which would otherwise be rejected with 401 without being counted).
+2. **Quota, after the JWT guard:** 60 requests per minute per authenticated user (`user:<id>`), or per IP for anonymous requests. `POST /auth/login` keeps 5 per minute per IP, `POST /demo/reset` 10 and `POST /web-orders` 20.
+
+The user is taken from the verified token only: reading the `sub` of an unverified JWT would let an attacker drain another user's quota. The web channel authenticates with `X-Api-Key` in a controller-level guard that runs after the global ones, so its orders are counted per IP. Both layers rely on a correct `TRUST_PROXY` for the client IP. See [ADR 0021](docs/adr/0021-two-layer-rate-limiting.md).
 
 ### Idempotent order creation
 
@@ -211,6 +230,25 @@ flowchart TD
   [Idempotent order creation](#idempotent-order-creation). The key is claimed with a unique `(userId, key)` insert, so
   concurrent duplicates are decided by the database as well.
 
+## Configuration
+
+See [`.env.example`](.env.example). Env vars are validated at startup and the app fails naming the offending one.
+Never use the example secrets outside local development.
+
+| Variable              | Required         | Purpose                                                                                  |
+| --------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
+| `DATABASE_URL`        | yes              | PostgreSQL connection string                                                             |
+| `JWT_ACCESS_SECRET`   | yes              | Access token signing secret (min 32 chars); `JWT_REFRESH_SECRET` likewise for refresh    |
+| `WEB_CHANNEL_API_KEY` | yes              | Shared secret sent as `X-Api-Key` on `POST /web-orders` (min 32 chars)                   |
+| `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
+| `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
+| `LOG_LEVEL`, `PORT`, `JWT_*_EXPIRES_IN` | no | See `.env.example`                                                               |
+
+Two variables take structured values, and both refuse unsafe input at startup:
+
+- `CORS_ORIGIN`: comma-separated exact origins (`https://app.example.com`) and optional `/^...$/` patterns, for example `/^https:\/\/pr-\d+\.app\.example\.com$/`. Browsers block cross-origin calls unless the origin is allowed (this is not authentication). Patterns must be anchored and must not contain a top-level `|`: an unanchored `/example\.com/` also accepts `https://example.com.attacker.io`, and so does `/^https:\/\/a\.com|https:\/\/b\.com$/`, so the app refuses to start. A pattern cannot contain a comma, because the list is split on commas first.
+- `TRUST_PROXY`: `false` (default, local), a hop count (`1` on Render, Koyeb or Fly), or IPs/CIDR subnets/presets (`loopback` for nginx on the same host). Behind a proxy the client IP comes from `X-Forwarded-For`; `false` there puts everyone in one rate-limit bucket. `true` is refused: it trusts any client-written header, so attackers can forge IPs and bypass the limit.
+
 ## Testing
 
 ```bash
@@ -224,57 +262,57 @@ npm run test:e2e                           # e2e tests (migrations applied autom
 Set `TEST_DATABASE_URL` to use another database. The full check, also run by CI, is
 `npm run lint && npm run build && npm test && npm run test:e2e`.
 
+Tests run on Vitest instead of Jest: NestJS 12 is ESM-only, which Vitest handles natively (Jest needed
+`--experimental-vm-modules`). Vitest's default compiler (esbuild) does not emit decorator metadata, which Nest
+dependency injection needs, so `unplugin-swc` compiles the TypeScript. E2E files run serially against real
+PostgreSQL (see [0035](docs/adr/0035-vitest-with-swc-and-swagger-plugin-metadata.md)).
+
+The `@nestjs/swagger` plugin infers DTO schemas from types and JSDoc, so DTOs need far fewer `@ApiProperty` decorators. It is a `tsc` transformer that SWC never runs, so `npm run swagger:metadata` (called by the `pre*` scripts of `lint`, `build`, `test`, `test:e2e` and `start:dev`, and by the Docker build) writes the git-ignored `src/metadata.ts`, which `setupSwagger` loads: build, tests and production serve the same OpenAPI document.
+
 ## Design decisions & known limitations
 
-- **Scalar replaces Swagger UI**. The OpenAPI document is still generated by `@nestjs/swagger`; only the UI
-  changed. Scalar is served from a self-hosted bundle at `/api/docs`, so the CSP can stay `script-src 'self'` plus a nonce.
-- **The playground is one static page at `/demo`**: plain HTML, CSS and JS in `public/demo`, no framework or
-  build step, registered only when `DEMO_MODE=true`.
-- **Unit swap is the way out of overrun maintenance.** `PATCH /rentals/:id/items/:itemId/swap` was a stretch goal;
-  a unified `unit_blocks` table for rentals and maintenance was not built.
-- **Accounts out of scope for the web channel**: a shared API key plus tax ID lookup stands in for an
-  authenticated storefront; see [Web channel](#web-channel).
-- **Swap takes an explicit `unitId`** instead of picking a replacement automatically, so the caller decides
-  which unit gets the booking; the API validates it (same model, not retired; on a CONFIRMED order also free for the dates) and the EXCLUDE
-  constraint has the final word.
-- **Idempotency only on `POST /rentals`**. It is the one create that a client retries blindly after a timeout;
-  the state-transition endpoints are already safe to repeat (a second confirm fails with the transition or the
-  constraint error).
-- **No in-process cron**. The demo reset and the expiry of idempotency keys run on startup, on demand
-  or lazily on the next insert; instances that sleep make timers unreliable.
-- **Physical status vs calendar availability.** A unit's `status` (OPERATIONAL, IN_MAINTENANCE, RETIRED) describes
-  its physical state now; whether it is free on given dates comes from its bookings. The two are deliberately
-  separate, so a unit can be OPERATIONAL yet booked next month.
-- **Half-open ranges + EXCLUDE constraint.** Each order item stores a `[start, end + 1 + maintenanceDays)` date
-  range (upper bound exclusive), so back-to-back bookings never collide. A PostgreSQL `EXCLUDE USING gist`
-  constraint (`no_overlapping_active_unit_bookings`) rejects overlaps among active items; the API maps the
-  violation to 409. It lives in raw SQL in `prisma/migrations/*_constraints` because Prisma cannot model it.
-- **Per-session refresh tokens.** Every login creates its own refresh token and session; refresh rotates it
-  (reuse is rejected) and logout revokes only the current session.
-- **Stateless access tokens.** Access tokens are JWTs and are not checked against the database, so after logout
-  an access token stays valid until it expires (up to 15 minutes).
-- **Demo reset.** With `DEMO_MODE=true` the API seeds deterministic demo data on startup when it is missing or older
-  than 12 hours. `POST /demo/reset` (header `X-Demo-Reset-Token`) re-seeds on demand, e.g. from an external scheduler.
-- **Playground fixtures.** The `/demo` page uses its own unit (`Sony FX6` serial `PG-01`) and client, never used by the
-  guided flow in `requests.http`. Each run cancels the orders it created; if the rate limit (60 requests/min per address)
-  interrupts a run, `POST /demo/reset` restores a clean unit.
-- **Known limitation: overrun maintenance.** A maintenance log can last longer than the buffer reserved when the
-  order was created. Completing it never extends the block, so a _later CONFIRMED order for the same unit_ may start
-  while the unit is still IN_MAINTENANCE; it then fails with 409 at `prepare` and has to be cancelled.
-  Remedy: `PATCH /rentals/:id/items/:itemId/swap` (MANAGER, ADMIN) replaces the unit of an item on a CONFIRMED order
-  with an OPERATIONAL unit of the same model that is free for those dates. A future alternative is a unified
-  `unit_blocks` table where rentals and maintenance are both blocks under the same EXCLUDE constraint.
+Each decision is recorded as an ADR in [docs/adr](docs/adr/README.md).
 
-## Configuration
+- Half-open ranges and the PostgreSQL EXCLUDE constraint: [0001](docs/adr/0001-half-open-date-ranges-and-exclude-constraint.md).
+- Physical status vs calendar availability: [0002](docs/adr/0002-physical-status-vs-calendar-availability.md).
+- Prisma 7 with hand-written SQL for constraints: [0003](docs/adr/0003-prisma-orm-with-handwritten-constraints.md).
+- Strict TypeScript, CommonJS output: [0004](docs/adr/0004-strict-typescript-and-commonjs-output.md).
+- Node 26 LTS everywhere and an npm release cooldown: [0005](docs/adr/0005-node-lts-and-npm-release-cooldown.md).
+- Zod-validated environment behind AppConfigService: [0006](docs/adr/0006-zod-validated-config.md).
+- Async module configuration with forRootAsync: [0007](docs/adr/0007-async-module-configuration.md).
+- Global ValidationPipe: [0008](docs/adr/0008-global-validation-pipe.md).
+- URI API versioning: [0009](docs/adr/0009-uri-api-versioning.md).
+- Global guards with @Public, @Roles and @CurrentUser: [0010](docs/adr/0010-global-guards-and-auth-decorators.md).
+- Stateless access tokens and rotated refresh tokens: [0011](docs/adr/0011-stateless-access-jwt-and-rotated-refresh-token.md).
+- Refresh tokens in their own table, one session per row: [0012](docs/adr/0012-refresh-tokens-table-one-session-per-row.md).
+- Argon2id password hashing: [0013](docs/adr/0013-argon2id-password-hashing.md).
+- Dummy hash and generic error on login: [0014](docs/adr/0014-login-dummy-hash-against-user-enumeration.md).
+- Passport and dotenv removed: [0015](docs/adr/0015-remove-passport-and-dotenv.md).
+- Helmet with a nonce only for the API reference: [0016](docs/adr/0016-helmet-with-scalar-csp-nonce.md).
+- Scalar instead of Swagger UI: [0017](docs/adr/0017-scalar-instead-of-swagger-ui.md).
+- CORS exact origins and anchored patterns: [0018](docs/adr/0018-cors-exact-origins-and-anchored-patterns.md).
+- TRUST_PROXY validation: [0019](docs/adr/0019-trust-proxy-validation.md).
+- Per-IP rate limiting (superseded): [0020](docs/adr/0020-per-ip-rate-limiting.md).
+- Two-layer rate limiting: [0021](docs/adr/0021-two-layer-rate-limiting.md).
+- Audit written by services in the same transaction: [0022](docs/adr/0022-audit-written-by-services-in-transaction.md).
+- pino logs to stdout, business audit in the database: [0023](docs/adr/0023-pino-stdout-logging.md).
+- Liveness and readiness health checks: [0024](docs/adr/0024-liveness-and-readiness-health-checks.md).
+- Idempotency interceptor with a database-claimed key: [0025](docs/adr/0025-idempotency-interceptor.md).
+- Idempotency only on POST /rentals: [0026](docs/adr/0026-idempotency-only-on-post-rentals.md).
+- Booking by model and a simulated web channel: [0027](docs/adr/0027-booking-by-model-and-web-channel.md).
+- Maintenance overrun returns 409 on prepare: [0028](docs/adr/0028-maintenance-overrun-returns-409.md).
+- Unit swap with an explicit unitId: [0029](docs/adr/0029-explicit-unit-id-on-swap.md).
+- Demo reset on startup or by external trigger: [0030](docs/adr/0030-demo-reset-on-startup.md).
+- No in-process cron: [0031](docs/adr/0031-no-in-process-cron.md).
+- Static /demo playground page: [0032](docs/adr/0032-static-demo-page.md).
+- Self-contained demo module: [0033](docs/adr/0033-self-contained-demo-module.md).
+- Jest with e2e against real PostgreSQL (superseded): [0034](docs/adr/0034-jest-with-real-postgres.md).
+- Vitest with SWC and Swagger plugin metadata: [0035](docs/adr/0035-vitest-with-swc-and-swagger-plugin-metadata.md).
+- ADRs instead of tracker references: [0036](docs/adr/0036-adrs-instead-of-tracker-references.md).
 
-See [`.env.example`](.env.example). Env vars are validated at startup and the app fails naming the missing one.
-Never use the example secrets outside local development.
+Known limitations:
 
-| Variable              | Required         | Purpose                                                                                  |
-| --------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| `DATABASE_URL`        | yes              | PostgreSQL connection string                                                             |
-| `JWT_ACCESS_SECRET`   | yes              | Access token signing secret (min 32 chars); `JWT_REFRESH_SECRET` likewise for refresh    |
-| `WEB_CHANNEL_API_KEY` | yes              | Shared secret sent as `X-Api-Key` on `POST /web-orders` (min 32 chars)                   |
-| `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
-| `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
-| `CORS_ORIGIN`, `TRUST_PROXY`, `LOG_LEVEL`, `PORT`, `JWT_*_EXPIRES_IN` | no | See `.env.example`                                              |
+- **Stateless access tokens.** Access tokens are not checked against the database, so after logout one stays valid until it expires (up to 15 minutes).
+- **In-memory rate limiting.** Counters live in the process, so they are per instance and reset on restart.
+- **Web channel without accounts.** A shared API key plus tax ID lookup stands in for an authenticated storefront; see [Web channel](#web-channel).
+- **Playground fixtures.** The `/demo` page uses its own unit (`Sony FX6` serial `PG-01`) and client, never used by the guided flow in `requests.http`. Each run cancels the orders it created; if the rate limit interrupts a run, `POST /demo/reset` restores a clean unit.

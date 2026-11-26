@@ -32,7 +32,17 @@ services:
       DATABASE_URL: postgresql://gearflow:gearflow@postgres:5432/gearflow
     ports:
       - '${PORT:-3000}:3000'
-    restart: on-failure
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/v1/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     command: sh -c "npx prisma migrate deploy && node dist/main"
 
 volumes:

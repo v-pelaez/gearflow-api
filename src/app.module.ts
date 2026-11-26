@@ -1,14 +1,15 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { IpThrottlerGuard } from './common/guards/ip-throttler.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { UserThrottlerGuard } from './common/guards/user-throttler.guard';
 import { REQUEST_ID_HEADER, resolveRequestId } from './common/request-id';
 import { ResettableThrottlerStorage } from './common/throttler-storage';
 import { AppConfigService } from './config/app-config.service';
 import { AppConfigModule } from './config/config.module';
-import { isDemoModeEnabled } from './config/demo-mode';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
@@ -56,7 +57,10 @@ import { PrismaModule } from './prisma/prisma.module';
       }),
     }),
     ThrottlerModule.forRoot({
-      throttlers: [{ ttl: 60_000, limit: 60 }],
+      throttlers: [
+        { name: 'ip', ttl: 60_000, limit: 300 },
+        { name: 'default', ttl: 60_000, limit: 60 },
+      ],
       storage: new ResettableThrottlerStorage(),
     }),
     AuditModule,
@@ -67,13 +71,15 @@ import { PrismaModule } from './prisma/prisma.module';
     ClientsModule,
     RentalsModule,
     WebOrdersModule,
-    ...(isDemoModeEnabled() ? [DemoModule] : []),
+    DemoModule.register(),
     MaintenanceModule,
   ],
-  // Order matters: throttle first, then authenticate, then authorize by role.
+  // Order matters: flood guard per IP before authenticating (so invalid tokens still count), then
+  // authenticate, then the per-user quota (needs req.user), then authorize by role.
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: IpThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })

@@ -62,4 +62,76 @@ describe('validateEnv', () => {
       true,
     );
   });
+
+  describe('CORS_ORIGIN', () => {
+    const cors = (value: string) => validateEnv({ ...valid, CORS_ORIGIN: value }).CORS_ORIGIN;
+
+    it('parses trimmed exact origins and anchored patterns', () => {
+      const origins = cors(
+        String.raw` http://localhost:5173 , /^https:\/\/pr-\d+\.app\.example\.com$/ `,
+      );
+      expect(origins[0]).toBe('http://localhost:5173');
+      const pattern = origins[1] as RegExp;
+      expect(pattern).toBeInstanceOf(RegExp);
+      expect(pattern.test('https://pr-12.app.example.com')).toBe(true);
+      expect(pattern.test('https://pr-12.app.example.com.attacker.io')).toBe(false);
+    });
+
+    it.each([String.raw`/example\.com/`, String.raw`/^example\.com/`, String.raw`/example\.com$/`])(
+      'rejects the unanchored pattern %s naming CORS_ORIGIN',
+      (value) => {
+        expect(() => cors(value)).toThrow(/CORS_ORIGIN.*unanchored/);
+      },
+    );
+
+    it('rejects a top-level alternation, which anchors each branch separately', () => {
+      expect(() =>
+        cors(String.raw`/^https:\/\/a\.example\.com|https:\/\/b\.example\.com$/`),
+      ).toThrow(/CORS_ORIGIN.*top-level/);
+    });
+
+    it('accepts an alternation wrapped in a group and ignores | inside classes and escapes', () => {
+      const [wrapped, classy, escaped] = cors(
+        [
+          String.raw`/^https:\/\/(?:a|b)\.example\.com$/`,
+          String.raw`/^https:\/\/[|x]\.example\.com$/`,
+          String.raw`/^https:\/\/a\|b\.example\.com$/`,
+        ].join(','),
+      );
+      expect(wrapped).toBeInstanceOf(RegExp);
+      expect(classy).toBeInstanceOf(RegExp);
+      expect(escaped).toBeInstanceOf(RegExp);
+    });
+
+    it.each(['*', 'localhost:5173', 'not an origin'])('rejects the invalid origin %s', (value) => {
+      expect(() => cors(value)).toThrow('CORS_ORIGIN');
+    });
+  });
+
+  describe('TRUST_PROXY', () => {
+    const proxy = (value: string) => validateEnv({ ...valid, TRUST_PROXY: value }).TRUST_PROXY;
+
+    it('accepts false, a hop count and a list of addresses, subnets and presets', () => {
+      expect(proxy('false')).toBe(false);
+      expect(proxy('0')).toBe(0);
+      expect(proxy('1')).toBe(1);
+      expect(proxy('loopback, 10.0.0.0/8,::1,fd00::/8')).toEqual([
+        'loopback',
+        '10.0.0.0/8',
+        '::1',
+        'fd00::/8',
+      ]);
+    });
+
+    it('rejects true with an explanation', () => {
+      expect(() => proxy('true')).toThrow(/TRUST_PROXY.*bypass the rate limit.*hop count/);
+    });
+
+    it.each(['yes', '-1', '10.0.0.0/33', '10.0.0.1/8/8', 'loopback,nope'])(
+      'rejects %s',
+      (value) => {
+        expect(() => proxy(value)).toThrow('TRUST_PROXY');
+      },
+    );
+  });
 });

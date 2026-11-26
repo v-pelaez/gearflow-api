@@ -2,14 +2,13 @@
   "compilerOptions": {
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "target": "ES2022",
-    "lib": ["ES2022"],
-    "types": ["node", "jest"],
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "types": ["node", "vitest/globals"],
     "declaration": false,
     "removeComments": true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "sourceMap": true,
     "outDir": "./dist",
@@ -18,8 +17,6 @@
     "skipLibCheck": true,
     "strict": true,
     "isolatedModules": true,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true
   }

@@ -31,6 +31,8 @@ export class WebOrdersController {
 
   @Post()
   @HttpCode(201)
+  // The API key is checked by a controller-level guard, which runs after the global throttlers, so this
+  // limit is counted per IP rather than per user.
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Idempotent({ required: true })
   @ApiOperation({

@@ -9,3 +9,4 @@ coverage/
 .DS_Store
 *.tsbuildinfo
 src/generated/
+src/metadata.ts

@@ -18,10 +18,19 @@ export class HealthController {
     private readonly prisma: PrismaService,
   ) {}
 
+  // Must stay free of I/O: restarting the API cannot fix a database outage, so liveness never depends on it.
+  @Public()
+  @Get('live')
+  @ApiOperation({ summary: 'Liveness: the process answers (public, no database)' })
+  @ApiOkResponse({ description: 'The process is alive' })
+  live(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
+
   @Public()
   @Get()
   @HealthCheck()
-  @ApiOperation({ summary: 'Liveness and database connectivity check (public)' })
+  @ApiOperation({ summary: 'Readiness: service and database connectivity (public)' })
   @ApiOkResponse({ description: 'Service and database are up' })
   @ApiServiceUnavailableResponse({ description: 'Database unreachable' })
   check() {

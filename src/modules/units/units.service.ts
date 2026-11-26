@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { paginate, type PaginatedResult } from '../../common/pagination';
+import { PRISMA_UNIQUE_VIOLATION } from '../../common/filters/postgres-error';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -60,7 +61,10 @@ export class UnitsService {
         include: withModel,
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === PRISMA_UNIQUE_VIOLATION
+      ) {
         throw new ConflictException('Serial number already exists');
       }
       throw error;

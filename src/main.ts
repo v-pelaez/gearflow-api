@@ -8,7 +8,7 @@ import { AppConfigService } from './config/app-config.service';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
-  configureApp(app);
+  await configureApp(app);
   app.enableShutdownHooks();
 
   await app.listen(app.get(AppConfigService).get('PORT'));

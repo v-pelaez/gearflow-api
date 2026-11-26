@@ -1,7 +1,19 @@
-import { extractPrismaCode, extractSqlState, mapDatabaseError } from './postgres-error';
+import {
+  PG_CHECK_VIOLATION,
+  PG_EXCLUSION_VIOLATION,
+  PG_UNIQUE_VIOLATION,
+  PRISMA_RECORD_NOT_FOUND,
+  PRISMA_UNIQUE_VIOLATION,
+  extractPrismaCode,
+  extractSqlState,
+  mapDatabaseError,
+} from './postgres-error';
+
+// Prisma's "raw query failed" wrapper: deliberately not a mapped code, it only carries the SQLSTATE.
+const PRISMA_RAW_QUERY_FAILED = 'P2010';
 
 const adapterError = (originalCode: string): Record<string, unknown> => ({
-  code: 'P2010',
+  code: PRISMA_RAW_QUERY_FAILED,
   meta: {
     driverAdapterError: { name: 'DriverAdapterError', cause: { kind: 'postgres', originalCode } },
   },
@@ -9,19 +21,21 @@ const adapterError = (originalCode: string): Record<string, unknown> => ({
 
 describe('extractSqlState', () => {
   it('finds originalCode nested in meta.driverAdapterError.cause', () => {
-    expect(extractSqlState(adapterError('23P01'))).toBe('23P01');
+    expect(extractSqlState(adapterError(PG_EXCLUSION_VIOLATION))).toBe(PG_EXCLUSION_VIOLATION);
   });
 
   it('finds originalCode behind a cause chain', () => {
-    expect(extractSqlState({ cause: { cause: { originalCode: '23505' } } })).toBe('23505');
+    expect(extractSqlState({ cause: { cause: { originalCode: PG_UNIQUE_VIOLATION } } })).toBe(
+      PG_UNIQUE_VIOLATION,
+    );
   });
 
   it('reads the code of a raw driver error', () => {
-    expect(extractSqlState({ code: '23514' })).toBe('23514');
+    expect(extractSqlState({ code: PG_CHECK_VIOLATION })).toBe(PG_CHECK_VIOLATION);
   });
 
   it('does not mistake a Prisma code for a SQLSTATE', () => {
-    expect(extractSqlState({ code: 'P2002' })).toBeUndefined();
+    expect(extractSqlState({ code: PRISMA_UNIQUE_VIOLATION })).toBeUndefined();
   });
 
   it('survives cycles and non-objects', () => {
@@ -35,19 +49,23 @@ describe('extractSqlState', () => {
 
 describe('extractPrismaCode', () => {
   it('returns P-codes only', () => {
-    expect(extractPrismaCode({ code: 'P2025' })).toBe('P2025');
-    expect(extractPrismaCode({ code: '23505' })).toBeUndefined();
+    expect(extractPrismaCode({ code: PRISMA_RECORD_NOT_FOUND })).toBe(PRISMA_RECORD_NOT_FOUND);
+    expect(extractPrismaCode({ code: PG_UNIQUE_VIOLATION })).toBeUndefined();
   });
 });
 
 describe('mapDatabaseError', () => {
   it.each([
-    [adapterError('23P01'), 409, 'The equipment unit is already booked for an overlapping period'],
-    [adapterError('23505'), 409, undefined],
-    [{ code: 'P2002' }, 409, undefined],
-    [{ code: 'P2025' }, 404, undefined],
-    [adapterError('23514'), 400, undefined],
-    [{ code: '23514' }, 400, undefined],
+    [
+      adapterError(PG_EXCLUSION_VIOLATION),
+      409,
+      'The equipment unit is already booked for an overlapping period',
+    ],
+    [adapterError(PG_UNIQUE_VIOLATION), 409, undefined],
+    [{ code: PRISMA_UNIQUE_VIOLATION }, 409, undefined],
+    [{ code: PRISMA_RECORD_NOT_FOUND }, 404, undefined],
+    [adapterError(PG_CHECK_VIOLATION), 400, undefined],
+    [{ code: PG_CHECK_VIOLATION }, 400, undefined],
   ])('maps %j to %i', (error, status, message) => {
     const mapped = mapDatabaseError(error);
     expect(mapped?.status).toBe(status);

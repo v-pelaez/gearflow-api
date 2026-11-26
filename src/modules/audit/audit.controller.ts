@@ -1,31 +1,20 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiBearerAuth,
-  ApiForbiddenResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
-import { Roles } from '../../common/decorators/roles.decorator';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiAuth, ApiPaginated, RolesWithDocs } from '../../common/swagger';
 import { AuditService } from './audit.service';
 import { AuditLogPageDto } from './dto/audit-log-response.dto';
 import { ListAuditLogsQueryDto } from './dto/list-audit-logs-query.dto';
 
 @ApiTags('audit')
-@ApiBearerAuth()
-@ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
+@ApiAuth()
 @Controller('audit-logs')
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
   @Get()
-  @Roles('ADMIN')
+  @RolesWithDocs('ADMIN')
   @ApiOperation({ summary: 'Browse audit logs, newest first (roles: ADMIN)' })
-  @ApiOkResponse({ type: AuditLogPageDto })
-  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
+  @ApiPaginated(AuditLogPageDto)
   list(@Query() query: ListAuditLogsQueryDto) {
     return this.audit.list(query);
   }

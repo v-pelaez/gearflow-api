@@ -4,7 +4,7 @@ import { ModelSummaryDto } from '../../units/dto/unit-response.dto';
 
 export class MaintenanceUnitDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
-  @ApiProperty() serialNumber!: string;
+  serialNumber!: string;
   @ApiProperty({ enum: UnitStatus, enumName: 'UnitStatus' }) status!: UnitStatus;
   @ApiProperty({ type: ModelSummaryDto }) model!: ModelSummaryDto;
 }
@@ -23,6 +23,7 @@ export class MaintenanceLogDto {
   @ApiProperty({ type: MaintenanceUnitDto }) equipmentUnit!: MaintenanceUnitDto;
 }
 
+// Not exported, so the plugin metadata cannot reference it: the decorators stay explicit.
 class PageMetaDto {
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;

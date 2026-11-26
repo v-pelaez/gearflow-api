@@ -365,8 +365,8 @@ export class RentalsService {
       actorId,
       action: 'PREPARING',
       apply: ({ order }) => {
-        // Known limitation: a maintenance that overruns its expected end is only
-        // detected here, as a 409, instead of being prevented at confirmation.
+        // Known limitation (docs/adr/0028-maintenance-overrun-returns-409.md): a maintenance that
+        // overruns its expected end is only detected here, as a 409, instead of being prevented at confirmation.
         const blocked = order.items.filter((i) => i.equipmentUnit.status !== 'OPERATIONAL');
         if (blocked.length > 0) {
           const serials = blocked.map((i) => i.equipmentUnit.serialNumber).join(', ');
