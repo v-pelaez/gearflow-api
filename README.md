@@ -26,7 +26,7 @@ Compose starts PostgreSQL, applies migrations and runs the API with `DEMO_MODE=t
 **Liveness vs readiness.** `GET /health/live` only proves the process answers and never touches the database, so the image `HEALTHCHECK` uses it: restarting the API cannot fix a Postgres outage and would only cause a restart loop. `GET /health` also pings the database and is the readiness check. Docker Compose does not restart unhealthy containers, only exited ones (`restart: unless-stopped`); orchestrators such as Render, Koyeb, Kubernetes or ECS act on the health check. See [ADR 0024](docs/adr/0024-liveness-and-readiness-health-checks.md).
 
 To run on the host instead: start only Postgres (`docker compose up -d postgres`), then `npm ci`,
-`npx prisma migrate deploy` and `npm run start:dev`.
+`npx prisma migrate deploy` and `npm run start:dev` (with `ignore-scripts=true` in your npm config, also run `npx prisma generate` and `npm run swagger:metadata` first; see [Testing](#testing)).
 
 ### Supply-chain
 
@@ -267,7 +267,9 @@ Tests run on Vitest instead of Jest: NestJS 12 is ESM-only, which Vitest handles
 dependency injection needs, so `unplugin-swc` compiles the TypeScript. E2E files run serially against real
 PostgreSQL (see [0035](docs/adr/0035-vitest-with-swc-and-swagger-plugin-metadata.md)).
 
-The `@nestjs/swagger` plugin infers DTO schemas from types and JSDoc, so DTOs need far fewer `@ApiProperty` decorators. It is a `tsc` transformer that SWC never runs, so `npm run swagger:metadata` (called by the `pre*` scripts of `lint`, `build`, `test`, `test:e2e` and `start:dev`, and by the Docker build) writes the git-ignored `src/metadata.ts`, which `setupSwagger` loads: build, tests and production serve the same OpenAPI document.
+The `@nestjs/swagger` plugin infers DTO schemas from types and JSDoc, so DTOs need far fewer `@ApiProperty` decorators. It is a `tsc` transformer that SWC never runs, so `npm run swagger:metadata` (called by the `pre*` scripts of `lint`, `build`, `test`, `test:e2e` and `start:dev`, and by the Docker build) writes the git-ignored `src/metadata.ts`, which `setupSwagger` loads: build, tests and production serve the same OpenAPI document. If the generator cannot run yet, it first writes an empty stub so a fresh clone still compiles.
+
+If your npm config has `ignore-scripts=true`, npm skips the `pre*` scripts and Prisma's postinstall, so run `npx prisma generate` and `npm run swagger:metadata` by hand after `npm ci` and whenever DTOs change. CI and the Docker build are not affected.
 
 ## Design decisions & known limitations
 
