@@ -11,6 +11,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { catchError, from, mergeMap, Observable, of, throwError } from 'rxjs';
+import { PRISMA_UNIQUE_VIOLATION } from '../filters/postgres-error';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../decorators/current-user.decorator';
@@ -111,7 +112,10 @@ export class IdempotencyInterceptor implements NestInterceptor {
         return { kind: 'owner', id: row.id };
       } catch (error) {
         // The unique (userId, key) index decides concurrent races.
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== PRISMA_UNIQUE_VIOLATION
+        ) {
           throw error;
         }
       }

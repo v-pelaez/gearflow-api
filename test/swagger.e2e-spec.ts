@@ -6,11 +6,15 @@ const API = '/api/v1';
 
 interface OpenApiDoc {
   info: { description?: string };
-  paths: Record<string, Record<string, { tags?: string[]; summary?: string }>>;
+  paths: Record<
+    string,
+    Record<string, { tags?: string[]; summary?: string; responses?: Record<string, unknown> }>
+  >;
 }
 
 const EXPECTED_ROUTES: [string, string][] = [
   ['get', '/health'],
+  ['get', '/health/live'],
   ['post', '/auth/login'],
   ['post', '/auth/refresh'],
   ['post', '/auth/logout'],
@@ -64,6 +68,15 @@ describe('Swagger document', () => {
     expect(operation).toBeDefined();
     expect(operation?.tags?.length).toBeGreaterThan(0);
     expect(operation?.summary).toBeTruthy();
+  });
+
+  it('documents the shared 401, 403 and 400 responses through the composite decorators', () => {
+    const audit = doc.paths[`${API}/audit-logs`]?.['get'];
+    expect(Object.keys(audit?.responses ?? {})).toEqual(
+      expect.arrayContaining(['200', '400', '401', '403']),
+    );
+    const login = doc.paths[`${API}/auth/login`]?.['post'];
+    expect(login?.responses).not.toHaveProperty('403');
   });
 
   it('documents no route beyond the expected ones', () => {

@@ -1,5 +1,6 @@
-import 'dotenv/config';
+import { loadEnvFileIfPresent } from './prisma/load-env';
 import { defineConfig } from 'prisma/config';
+loadEnvFileIfPresent();
 
 // Not routed through AppConfigService: the Prisma CLI runs outside Nest.
 export default defineConfig({

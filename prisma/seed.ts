@@ -1,7 +1,9 @@
-import 'dotenv/config';
+import { loadEnvFileIfPresent } from './load-env';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { seedDemoData } from '../src/modules/demo/demo-seed';
+
+loadEnvFileIfPresent();
 
 async function main(): Promise<void> {
   const url = process.env['DATABASE_URL'];

@@ -5,22 +5,16 @@ export class ClientResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty()
   companyName!: string;
 
-  @ApiProperty()
   taxId!: string;
 
-  @ApiProperty()
   contactEmail!: string;
 
-  @ApiProperty()
   isActive!: boolean;
 
-  @ApiProperty()
   createdAt!: Date;
 
-  @ApiProperty()
   updatedAt!: Date;
 }
 

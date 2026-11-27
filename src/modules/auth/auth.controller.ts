@@ -1,6 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -9,6 +8,7 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { ApiInvalidPayload } from '../../common/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -28,7 +28,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in and start a new session (5 requests per minute per IP)' })
   @ApiOkResponse({ type: TokenPairDto })
-  @ApiBadRequestResponse({ description: 'Invalid payload' })
+  @ApiInvalidPayload()
   @ApiUnauthorizedResponse({ description: 'Invalid credentials' })
   @ApiTooManyRequestsResponse({ description: 'Login rate limit exceeded' })
   login(@Body() dto: LoginDto): Promise<TokenPairDto> {
@@ -40,7 +40,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate a refresh token: the old one is revoked, a new pair is issued' })
   @ApiOkResponse({ type: TokenPairDto })
-  @ApiBadRequestResponse({ description: 'Invalid payload' })
+  @ApiInvalidPayload()
   @ApiUnauthorizedResponse({
     description: 'Refresh token invalid, expired, revoked or already used',
   })

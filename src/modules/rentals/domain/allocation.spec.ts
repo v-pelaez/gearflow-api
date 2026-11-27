@@ -4,6 +4,7 @@ import {
   sortBestFit,
   totalsByModel,
 } from './allocation';
+import { PG_EXCLUSION_VIOLATION } from '../../../common/filters/postgres-error';
 
 const c = (id: string, serialNumber: string, lastBookingEnd: string | null) => ({
   id,
@@ -74,23 +75,23 @@ describe('totalsByModel', () => {
 });
 
 describe('retryOnExclusionViolation', () => {
-  const violation = Object.assign(new Error('conflict'), { code: '23P01' });
+  const violation = Object.assign(new Error('conflict'), { code: PG_EXCLUSION_VIOLATION });
 
   it('retries once on 23P01 and returns the second result', async () => {
-    const work = jest.fn().mockRejectedValueOnce(violation).mockResolvedValueOnce('ok');
+    const work = vi.fn().mockRejectedValueOnce(violation).mockResolvedValueOnce('ok');
     await expect(retryOnExclusionViolation(work)).resolves.toBe('ok');
     expect(work).toHaveBeenCalledTimes(2);
   });
 
   it('gives up after a second 23P01', async () => {
-    const work = jest.fn().mockRejectedValue(violation);
+    const work = vi.fn().mockRejectedValue(violation);
     await expect(retryOnExclusionViolation(work)).rejects.toBe(violation);
     expect(work).toHaveBeenCalledTimes(2);
   });
 
   it('does not retry other errors', async () => {
     const boom = new Error('boom');
-    const work = jest.fn().mockRejectedValue(boom);
+    const work = vi.fn().mockRejectedValue(boom);
     await expect(retryOnExclusionViolation(work)).rejects.toBe(boom);
     expect(work).toHaveBeenCalledTimes(1);
   });

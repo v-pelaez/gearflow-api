@@ -9,7 +9,7 @@ export class ListAuditLogsQueryDto extends PaginationQueryDto {
   @MinLength(1)
   entityType?: string;
 
-  @ApiPropertyOptional({ description: 'Id of the audited entity' })
+  /** Id of the audited entity */
   @IsOptional()
   @IsString()
   @MinLength(1)

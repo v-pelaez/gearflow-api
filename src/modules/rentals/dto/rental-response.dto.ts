@@ -3,13 +3,13 @@ import { OrderSource, RentalOrderStatus, UnitStatus } from '../../../generated/p
 
 export class RentalClientDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
-  @ApiProperty() companyName!: string;
-  @ApiProperty() isActive!: boolean;
+  companyName!: string;
+  isActive!: boolean;
 }
 
 export class RentalUnitDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
-  @ApiProperty() serialNumber!: string;
+  serialNumber!: string;
   @ApiProperty({ enum: UnitStatus }) status!: UnitStatus;
 }
 
@@ -19,7 +19,7 @@ export class RentalItemDto {
   @ApiProperty({ example: '2026-03-01' }) blockedFrom!: string;
   @ApiProperty({ example: '2026-03-06', description: 'Exclusive upper bound' })
   blockedUntil!: string;
-  @ApiProperty({ description: 'True only while the order holds the unit (CONFIRMED onwards)' })
+  /** True only while the order holds the unit (CONFIRMED onwards) */
   isActive!: boolean;
   @ApiProperty({ type: RentalUnitDto }) equipmentUnit!: RentalUnitDto;
 }
@@ -33,8 +33,8 @@ export class RentalOrderDto {
   @ApiProperty({ enum: OrderSource }) source!: OrderSource;
   @ApiProperty({ format: 'uuid' }) createdById!: string;
   @ApiPropertyOptional({ nullable: true }) notes!: string | null;
-  @ApiProperty() createdAt!: Date;
-  @ApiProperty() updatedAt!: Date;
+  createdAt!: Date;
+  updatedAt!: Date;
 }
 
 export class RentalOrderDetailDto extends RentalOrderDto {

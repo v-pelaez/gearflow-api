@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import type { Request, Response } from 'express';
 import helmet from 'helmet';
+import metadata from './metadata';
 
 export const SWAGGER_DESCRIPTION = `
 B2B equipment-rental API with PostgreSQL-enforced anti double-booking.
@@ -44,7 +45,10 @@ The first confirmation succeeds; the second returns **409 Conflict** because the
 const DOCS_PATH = '/api/docs';
 const BUNDLE_PATH = `${DOCS_PATH}/scalar.js`;
 
-export function setupSwagger(app: INestApplication): void {
+export async function setupSwagger(app: INestApplication): Promise<void> {
+  // The plugin is a tsc transformer and never runs under Vitest + SWC, so its output is generated
+  // (scripts/generate-swagger-metadata.ts) and loaded here: build, tests and production share one document.
+  await SwaggerModule.loadPluginMetadata(metadata);
   const document = SwaggerModule.createDocument(
     app,
     new DocumentBuilder()

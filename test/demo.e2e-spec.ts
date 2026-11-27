@@ -106,6 +106,7 @@ describe('Demo mode (enabled)', () => {
       expect(res.headers['content-security-policy']).toBe(
         baseline.headers['content-security-policy'],
       );
+      expect(res.headers['content-security-policy']).toContain("default-src 'self'");
       expect(res.text).toContain('src="/demo/app.js"');
       expect(res.text).not.toMatch(/<script(?![^>]*\ssrc=)/i);
       expect(res.text).not.toMatch(/<style[\s>]/i);
@@ -230,7 +231,7 @@ describe('Demo mode (disabled)', () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
-    jest.resetModules();
+    vi.resetModules();
     ({ app } = await loadApp(false));
   });
 

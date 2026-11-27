@@ -1,18 +1,15 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
-  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { ApiAuth, ApiPaginated, RolesWithDocs } from '../../common/swagger';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator';
-import { Roles } from '../../common/decorators/roles.decorator';
 import { Idempotent } from '../../common/idempotency';
 import { CreateRentalDto } from './dto/create-rental.dto';
 import { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
@@ -22,14 +19,13 @@ import { SwapUnitDto } from './dto/swap-unit.dto';
 import { RentalsService } from './rentals.service';
 
 @ApiTags('rentals')
-@ApiBearerAuth()
-@ApiUnauthorizedResponse({ description: 'Missing or invalid access token' })
+@ApiAuth()
 @Controller('rentals')
 export class RentalsController {
   constructor(private readonly rentals: RentalsService) {}
 
   @Post()
-  @Roles('ADMIN', 'MANAGER')
+  @RolesWithDocs('ADMIN', 'MANAGER')
   @Idempotent()
   @ApiOperation({
     summary: 'Create a DRAFT rental order (roles: ADMIN, MANAGER)',
@@ -42,7 +38,6 @@ export class RentalsController {
   @ApiBadRequestResponse({
     description: 'Invalid payload, repeated model or startDate after endDate',
   })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Client or equipment model not found' })
   @ApiConflictResponse({
     description:
@@ -56,8 +51,7 @@ export class RentalsController {
   @ApiOperation({
     summary: 'List rental orders, paginated and filterable (any authenticated role)',
   })
-  @ApiOkResponse({ type: PaginatedRentalsDto })
-  @ApiBadRequestResponse({ description: 'Invalid query parameters' })
+  @ApiPaginated(PaginatedRentalsDto)
   list(@Query() query: ListRentalsQueryDto) {
     return this.rentals.list(query);
   }
@@ -74,7 +68,7 @@ export class RentalsController {
   }
 
   @Patch(':id/confirm')
-  @Roles('ADMIN', 'MANAGER')
+  @RolesWithDocs('ADMIN', 'MANAGER')
   @ApiOperation({
     summary: 'Confirm a DRAFT order and reserve its units (roles: ADMIN, MANAGER)',
     description:
@@ -83,7 +77,6 @@ export class RentalsController {
       'The database exclusion constraint rejects overlapping bookings of a unit.',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({
     description:
@@ -94,12 +87,11 @@ export class RentalsController {
   }
 
   @Patch(':id/cancel')
-  @Roles('ADMIN', 'MANAGER')
+  @RolesWithDocs('ADMIN', 'MANAGER')
   @ApiOperation({
     summary: 'Cancel a DRAFT or CONFIRMED order and release its dates (roles: ADMIN, MANAGER)',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({ description: 'Order is past CONFIRMED or already cancelled' })
   cancel(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
@@ -107,13 +99,12 @@ export class RentalsController {
   }
 
   @Patch(':id/prepare')
-  @Roles('ADMIN', 'WAREHOUSE')
+  @RolesWithDocs('ADMIN', 'WAREHOUSE')
   @ApiOperation({
     summary: 'Start preparing a CONFIRMED order (roles: ADMIN, WAREHOUSE)',
     description: 'Every unit must be OPERATIONAL; otherwise 409 naming the serial numbers.',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({
     description: 'Order is not CONFIRMED, or a unit is not operational (cancel the order)',
@@ -123,12 +114,11 @@ export class RentalsController {
   }
 
   @Patch(':id/dispatch')
-  @Roles('ADMIN', 'WAREHOUSE')
+  @RolesWithDocs('ADMIN', 'WAREHOUSE')
   @ApiOperation({
     summary: 'Dispatch a PREPARING order and stamp checkedOutAt (roles: ADMIN, WAREHOUSE)',
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({ description: 'Order is not PREPARING' })
   dispatch(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
@@ -136,7 +126,7 @@ export class RentalsController {
   }
 
   @Patch(':id/return')
-  @Roles('ADMIN', 'WAREHOUSE')
+  @RolesWithDocs('ADMIN', 'WAREHOUSE')
   @ApiOperation({
     summary: 'Return a DISPATCHED order with the condition of every unit (roles: ADMIN, WAREHOUSE)',
     description:
@@ -145,7 +135,6 @@ export class RentalsController {
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
   @ApiBadRequestResponse({ description: 'items do not cover exactly the units of the order' })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Rental order not found' })
   @ApiConflictResponse({ description: 'Order is not DISPATCHED' })
   returnOrder(
@@ -157,7 +146,7 @@ export class RentalsController {
   }
 
   @Patch(':id/items/:itemId/swap')
-  @Roles('ADMIN', 'MANAGER')
+  @RolesWithDocs('ADMIN', 'MANAGER')
   @ApiOperation({
     summary: 'Replace the unit of one item on a DRAFT or CONFIRMED order (roles: ADMIN, MANAGER)',
     description:
@@ -167,7 +156,6 @@ export class RentalsController {
   })
   @ApiOkResponse({ type: RentalOrderDetailDto })
   @ApiBadRequestResponse({ description: 'Different model, or the item already uses that unit' })
-  @ApiForbiddenResponse({ description: 'Role not allowed' })
   @ApiNotFoundResponse({ description: 'Order, item or replacement unit not found' })
   @ApiConflictResponse({
     description:

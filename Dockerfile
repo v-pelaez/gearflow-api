@@ -1,15 +1,19 @@
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 # postinstall runs `prisma generate`, so the schema must be present before npm ci.
 COPY prisma ./prisma
 COPY prisma.config.ts ./
+# prisma generate infers the import extension (.js vs .ts) from tsconfig.json; without it the compiled client requires .ts files and crashes at start.
+COPY tsconfig.json ./
 RUN npm ci
 COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY scripts ./scripts
 COPY src ./src
+# `npm run build` first generates src/metadata.ts (Swagger plugin metadata, git-ignored).
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -22,4 +26,6 @@ COPY --from=builder /app/dist ./dist
 COPY public ./public
 USER node
 EXPOSE 3000
+# Liveness only: a database outage must not make orchestrators restart the API. fetch because Alpine has no curl.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/v1/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/main"]

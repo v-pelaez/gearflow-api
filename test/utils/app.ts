@@ -15,7 +15,7 @@ export async function createTestApp(
     controllers: options.controllers ?? [],
   }).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
-  configureApp(app);
+  await configureApp(app);
   await app.init();
   return app;
 }

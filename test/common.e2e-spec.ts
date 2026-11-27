@@ -107,7 +107,7 @@ describe('common: error filter, pagination, audit', () => {
       controllers: [ThrowawayController],
     }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
-    configureApp(app);
+    await configureApp(app);
     await app.init();
     prisma = app.get(PrismaService);
   });
