@@ -318,3 +318,7 @@ Known limitations:
 - **In-memory rate limiting.** Counters live in the process, so they are per instance and reset on restart.
 - **Web channel without accounts.** A shared API key plus tax ID lookup stands in for an authenticated storefront; see [Web channel](#web-channel).
 - **Playground fixtures.** The `/demo` page uses its own unit (`Sony FX6` serial `PG-01`) and client, never used by the guided flow in `requests.http`. Each run cancels the orders it created; if the rate limit interrupts a run, `POST /demo/reset` restores a clean unit.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).

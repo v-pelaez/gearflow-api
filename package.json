@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "GearFlow B2B equipment-rental REST API",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=26"
   },
