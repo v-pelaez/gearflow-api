@@ -9,6 +9,8 @@ impossible to book the same unit twice for overlapping dates, even under concurr
 Features: JWT auth with per-session refresh tokens and four roles, equipment catalog, clients, a rental order
 state machine (draft to returned), automatic post-rental maintenance, audit log, and a self-resetting demo mode.
 
+Built with Claude Code as a pair programmer; project instructions for the assistant live in `CLAUDE.md`, and every design decision is recorded as an ADR.
+
 ## Quick start
 
 Requirements: Docker. To work on the host instead: Node 26 (see `.nvmrc`) and npm >= 11.10.
