@@ -10,3 +10,6 @@ coverage/
 *.tsbuildinfo
 src/generated/
 src/metadata.ts
+
+# Local link to the planning app; never committed
+agora.json
