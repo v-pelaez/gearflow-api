@@ -19,6 +19,11 @@ describe('GET /api/v1/health', () => {
     expect(res.body).toMatchObject({ status: 'ok', info: { database: { status: 'up' } } });
   });
 
+  it('reports the build commit', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
+    expect(res.body).toMatchObject({ commit: 'test-commit' });
+  });
+
   it('answers liveness without querying the database', async () => {
     const pingCheck = vi.spyOn(app.get(PrismaHealthIndicator), 'pingCheck');
     const res = await request(app.getHttpServer()).get('/api/v1/health/live').expect(200);
