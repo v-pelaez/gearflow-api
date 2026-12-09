@@ -9,7 +9,6 @@ test
 # Secrets and local configuration, at any depth.
 **/.env
 **/.env.*
-agora.json
 
 # Repository metadata and tooling.
 **/.git
