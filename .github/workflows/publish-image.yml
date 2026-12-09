@@ -1,0 +1,69 @@
+name: Publish image
+# Runs after CI finished on main instead of on `push`: a push trigger would start in parallel with CI and could
+# publish a commit whose tests fail. `workflow_run` only fires once CI has completed, and the job below runs only
+# when every CI job passed. The image is only built and attested here; nothing is deployed from this workflow,
+# the server pulls the image by the digest an owner-signed tag names (see docs/adr).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+# One publish at a time, never cancelled midway: a half-pushed image or attestation is worse than a short queue.
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/v-pelaez/gearflow-api
+jobs:
+  publish:
+    # `event == 'push'` excludes pull requests whose head branch happens to be named main.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # The commit CI validated, not the current tip of main, which may have moved on since.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Build into the local daemon first so the contents check runs before anything leaves the runner.
+      - name: Build image locally
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}:sha-${{ env.COMMIT }}
+          build-args: GIT_COMMIT=${{ env.COMMIT }}
+          provenance: false
+      - name: Check image contents
+        run: scripts/check-image-contents.sh "$IMAGE:sha-$COMMIT"
+      # Same inputs as the build above, so every layer comes from the builder cache; this step only pushes and
+      # reports the digest. provenance is off so the pushed artifact is a single manifest, and the GitHub build
+      # provenance attestation below is the one provenance record.
+      - name: Push image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ env.COMMIT }}
+          build-args: GIT_COMMIT=${{ env.COMMIT }}
+          provenance: false
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

@@ -244,6 +244,7 @@ Never use the example secrets outside local development.
 | `WEB_CHANNEL_API_KEY` | yes              | Shared secret sent as `X-Api-Key` on `POST /web-orders` (min 32 chars)                   |
 | `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
 | `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
+| `GIT_COMMIT`          | no (`unknown`)   | Build commit returned by `GET /health`; set by the image build, leave unset locally      |
 | `LOG_LEVEL`, `PORT`, `JWT_*_EXPIRES_IN` | no | See `.env.example`                                                               |
 
 Two variables take structured values, and both refuse unsafe input at startup:
@@ -313,6 +314,7 @@ Each decision is recorded as an ADR in [docs/adr](docs/adr/README.md).
 - Jest with e2e against real PostgreSQL (superseded): [0034](docs/adr/0034-jest-with-real-postgres.md).
 - Vitest with SWC and Swagger plugin metadata: [0035](docs/adr/0035-vitest-with-swc-and-swagger-plugin-metadata.md).
 - ADRs instead of tracker references: [0036](docs/adr/0036-adrs-instead-of-tracker-references.md).
+- Image publishing, provenance and the no-secrets-in-image check: [0037](docs/adr/0037-signed-image-published-from-ci-pulled-by-the-server.md).
 
 Known limitations:
 
