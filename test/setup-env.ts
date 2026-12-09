@@ -9,3 +9,4 @@ process.env['JWT_REFRESH_EXPIRES_IN'] ??= '7d';
 process.env['WEB_CHANNEL_API_KEY'] ??= 'test-web-channel-api-key-at-least-32-chars';
 process.env['LOG_LEVEL'] ??= 'silent';
 process.env['CORS_ORIGIN'] ??= 'http://localhost:5173';
+process.env['GIT_COMMIT'] = 'test-commit';
