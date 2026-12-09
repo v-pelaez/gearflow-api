@@ -118,6 +118,13 @@ const envSchema = z
       .default('info'),
     // Shared secret of the simulated storefront (X-Api-Key).
     WEB_CHANNEL_API_KEY: z.string().min(32),
+    // Set by the image build (build arg). Optional so local runs and tests work without it, and never empty
+    // so the health body always carries a value.
+    GIT_COMMIT: z
+      .string()
+      .trim()
+      .default('unknown')
+      .transform((v) => (v === '' ? 'unknown' : v)),
     DEMO_MODE: booleanString,
     DEMO_RESET_TOKEN: z.string().min(1).optional(),
   })

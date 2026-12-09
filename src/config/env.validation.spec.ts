@@ -19,6 +19,12 @@ describe('validateEnv', () => {
     expect(env.TRUST_PROXY).toBe(false);
     expect(env.DEMO_MODE).toBe(false);
     expect(env.LOG_LEVEL).toBe('info');
+    expect(env.GIT_COMMIT).toBe('unknown');
+  });
+
+  it('trims GIT_COMMIT and falls back to unknown when it is blank', () => {
+    expect(validateEnv({ ...valid, GIT_COMMIT: ' abc123 ' }).GIT_COMMIT).toBe('abc123');
+    expect(validateEnv({ ...valid, GIT_COMMIT: '   ' }).GIT_COMMIT).toBe('unknown');
   });
 
   it('throws naming WEB_CHANNEL_API_KEY when it is missing', () => {

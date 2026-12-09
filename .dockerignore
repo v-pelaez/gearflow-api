@@ -1,9 +1,18 @@
-node_modules
+# The Dockerfile copies explicit paths only; this list is a second line of defence so that nothing
+# sensitive or irrelevant can enter the build context (and so never the image or its layers).
+**/node_modules
 dist
 coverage
-.git
-.env
-.env.*
-.mockups
-*.log
 test
+*.log
+
+# Secrets and local configuration, at any depth.
+**/.env
+**/.env.*
+
+# Repository metadata and tooling.
+**/.git
+.github
+.mockups
+.claude
+docs

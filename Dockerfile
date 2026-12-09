@@ -24,6 +24,10 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 # Static /demo playground; served from outside dist, so nest build does not copy it.
 COPY public ./public
+# Declared late on purpose: a new commit changes this value on every build, and an ARG invalidates the cache of
+# every later instruction, so only the cheap tail of the stage is rebuilt. Not a secret: GET /health reports it.
+ARG GIT_COMMIT=unknown
+ENV GIT_COMMIT=$GIT_COMMIT
 USER node
 EXPOSE 3000
 # Liveness only: a database outage must not make orchestrators restart the API. fetch because Alpine has no curl.
