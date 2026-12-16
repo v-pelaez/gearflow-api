@@ -18,7 +18,7 @@ Built with Claude Code as a pair programmer; project instructions for the assist
 - [Readiness endpoint](https://gearflow.vpelaez.com/api/v1/health)
 - [Architecture case study](https://vpelaez.com/projects/gearflow-api)
 
-Demo data is re-seeded automatically when the API starts and finds it more than 12 hours old, and an external scheduler can reset a running instance through a token-guarded endpoint ([ADR 0030](docs/adr/0030-demo-reset-on-startup.md)).
+Demo data resets automatically every 12 hours: an external scheduler calls a token-guarded reset endpoint, and the API also re-seeds on startup when the data is more than 12 hours old ([ADR 0030](docs/adr/0030-demo-reset-on-startup.md)).
 
 ## Quick start
 
