@@ -11,6 +11,15 @@ state machine (draft to returned), automatic post-rental maintenance, audit log,
 
 Built with Claude Code as a pair programmer; project instructions for the assistant live in `CLAUDE.md`, and every design decision is recorded as an ADR.
 
+## Live demo
+
+- [Double-booking concurrency playground](https://gearflow.vpelaez.com/demo)
+- [Interactive API reference (Scalar)](https://gearflow.vpelaez.com/api/docs)
+- [Readiness endpoint](https://gearflow.vpelaez.com/api/v1/health)
+- [Architecture case study](https://vpelaez.com/projects/gearflow-api)
+
+Demo data resets automatically every 12 hours: an external scheduler calls a token-guarded reset endpoint, and the API also re-seeds on startup when the data is more than 12 hours old ([ADR 0030](docs/adr/0030-demo-reset-on-startup.md)).
+
 ## Quick start
 
 Requirements: Docker. To work on the host instead: Node 26 (see `.nvmrc`) and npm >= 11.10.
