@@ -38,14 +38,18 @@ jobs:
             { echo "invalid or missing REGISTRY_HOST" >&2; exit 1; }
           [[ "${GITHUB_REPOSITORY:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
             { echo "invalid GITHUB_REPOSITORY" >&2; exit 1; }
-          [[ -n "${VPS_HOST:-}" && "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] ||
+          [[ -n "${VPS_HOST:-}" && "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] ||
             { echo "invalid or missing VPS_HOST" >&2; exit 1; }
           [[ -n "${VPS_PORT:-}" && "$VPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$VPS_PORT" -le 65535 ]] ||
             { echo "invalid or missing VPS_PORT" >&2; exit 1; }
           [[ -n "${DROPOFF_USER:-}" && "$DROPOFF_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] ||
             { echo "invalid or missing DROPOFF_USER" >&2; exit 1; }
-          [[ -n "${VPS_HOST_KEY:-}" ]] ||
-            { echo "missing VPS_HOST_KEY" >&2; exit 1; }
+          # A variable edited in a web form may carry a CR or stray spaces.
+          host_key=${VPS_HOST_KEY//$'\r'/}
+          host_key=${host_key#"${host_key%%[![:space:]]*}"}
+          host_key=${host_key%"${host_key##*[![:space:]]}"}
+          [[ $host_key =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com)\ [A-Za-z0-9+/]+={0,3}$ ]] ||
+            { echo "VPS_HOST_KEY must be '<key type> <base64 key>' only" >&2; exit 1; }
 
           IMAGE="$REGISTRY_HOST/$GITHUB_REPOSITORY"
 
@@ -83,7 +87,9 @@ jobs:
           git bundle create "$work/$TAG.bundle" "refs/tags/$TAG"
 
           printf '%s\n' "$DROPOFF_SSH_KEY" | tr -d '\r' >"$work/key"
-          printf '%s\n' "$VPS_HOST_KEY" >"$work/known_hosts"
+          # OpenSSH looks a non-default port up as "[host]:port", so a bare host would never match the pinned key.
+          if [ "$VPS_PORT" = 22 ]; then known_host=$VPS_HOST; else known_host="[$VPS_HOST]:$VPS_PORT"; fi
+          printf '%s %s\n' "$known_host" "$host_key" >"$work/known_hosts"
           # sftp -b stops at the first error, so the bundle (the "complete"
           # signal) is only sent after the image.
           cat >"$work/batch" <<EOF
