@@ -13,6 +13,7 @@ test
 # Repository metadata and tooling.
 **/.git
 .github
+.forgejo
 .mockups
 .claude
 docs
