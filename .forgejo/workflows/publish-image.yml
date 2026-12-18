@@ -1,0 +1,83 @@
+name: Publish image
+# The Forgejo counterpart of the GitHub workflow of the same name. The signer finds the image through a
+# successful run of THIS file for the commit, then reads the registry tag sha-<commit>, so keep the file name.
+# CI is called as a job instead of using workflow_run: the publish job can only start when it passed.
+on:
+  push:
+    branches: [main]
+# One publish at a time, never cancelled midway: a half-pushed image is worse than a short queue.
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+jobs:
+  ci:
+    uses: ./.forgejo/workflows/ci.yml
+  publish:
+    needs: ci
+    runs-on: docker
+    container:
+      image: node:26-bookworm
+    steps:
+      # Nothing from the image or from npm runs in this job: the build job ran as root and kaniko does not
+      # isolate RUN steps, so the write token must never exist there. It is only given to the push step below.
+      - uses: https://data.forgejo.org/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://data.forgejo.org/forgejo/download-artifact@v4
+        with:
+          name: image-layout
+          path: layout
+      - name: Install skopeo
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends skopeo
+      - name: Check the contents again
+        run: scripts/check-image-contents.sh --from-oci-layout layout
+      # The server pulls by digest and the deploy workflow copies it into an OCI archive, so the image must be
+      # a single OCI manifest for linux/amd64 that was built from this very commit.
+      - name: Check the manifest and the configuration
+        run: |
+          node - layout "$GITHUB_SHA" <<'JS'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const [layout, commit] = process.argv.slice(2);
+          const blob = (d) => fs.readFileSync(`${layout}/blobs/sha256/${d.replace('sha256:', '')}`);
+          const verified = (d) => {
+            const bytes = blob(d);
+            if ('sha256:' + crypto.createHash('sha256').update(bytes).digest('hex') !== d) throw new Error(`corrupt blob ${d}`);
+            return JSON.parse(bytes);
+          };
+          const index = JSON.parse(fs.readFileSync(`${layout}/index.json`));
+          if (index.manifests.length !== 1) throw new Error('the layout must hold exactly one image');
+          const manifest = verified(index.manifests[0].digest);
+          if (manifest.mediaType !== 'application/vnd.oci.image.manifest.v1+json') throw new Error(`not an OCI manifest: ${manifest.mediaType}`);
+          const config = verified(manifest.config.digest);
+          if (config.os !== 'linux' || config.architecture !== 'amd64') throw new Error(`wrong platform ${config.os}/${config.architecture}`);
+          if (!(config.config.Env || []).includes(`GIT_COMMIT=${commit}`)) throw new Error('GIT_COMMIT does not match the commit');
+          console.log(`OK: OCI manifest ${index.manifests[0].digest}, linux/amd64, GIT_COMMIT=${commit}`);
+          JS
+      - name: Push the image
+        shell: bash
+        env:
+          REGISTRY_HOST: ${{ vars.REGISTRY_HOST }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PUSH_TOKEN: ${{ secrets.REGISTRY_PUSH_TOKEN }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          [[ -n "${REGISTRY_HOST:-}" && "$REGISTRY_HOST" =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] ||
+            { echo "invalid or missing REGISTRY_HOST" >&2; exit 1; }
+          [[ "${GITHUB_REPOSITORY:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+            { echo "invalid GITHUB_REPOSITORY" >&2; exit 1; }
+          IMAGE="$REGISTRY_HOST/$GITHUB_REPOSITORY"
+          umask 077
+          # A directory: skopeo reads an existing auth file as JSON, so an empty file from mktemp would fail.
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          auth=$work/auth.json
+          printf '%s' "$REGISTRY_PUSH_TOKEN" |
+            skopeo login --authfile "$auth" -u "$REGISTRY_USER" --password-stdin "$REGISTRY_HOST"
+          # --preserve-digests fails instead of rewriting the manifest, so the pushed digest is the checked one.
+          skopeo copy --authfile "$auth" --preserve-digests "oci:layout" "docker://$IMAGE:sha-$GITHUB_SHA"
+          echo "Pushed $IMAGE:sha-$GITHUB_SHA"
+          skopeo inspect --authfile "$auth" --raw "docker://$IMAGE:sha-$GITHUB_SHA" | sha256sum | sed 's/ .*//; s/^/digest sha256:/'
