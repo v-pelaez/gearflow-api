@@ -1,0 +1,111 @@
+name: deploy
+# Delivers a signed deploy tag and the image it names to the server's drop-off. Anyone who can push to the
+# repository chooses the tag name and message, so nothing from them reaches a command before it matches an exact
+# pattern, and no expression is written inside `run:` (Forgejo pastes its value into the script text).
+on:
+  push:
+    tags: ['deploy-gearflow-*']
+
+jobs:
+  deliver:
+    runs-on: docker
+    container:
+      image: debian:trixie-slim
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git openssh-client skopeo
+
+      - name: Deliver the tag and its image to the VPS drop-off
+        shell: bash
+        env:
+          REGISTRY_HOST: ${{ vars.REGISTRY_HOST }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_PORT: ${{ vars.VPS_PORT }}
+          DROPOFF_USER: ${{ vars.DROPOFF_USER }}
+          VPS_HOST_KEY: ${{ vars.VPS_HOST_KEY }}
+          DROPOFF_SSH_KEY: ${{ secrets.DROPOFF_SSH_KEY }}
+          GIT_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          TARGET=gearflow
+
+          [[ -n "${REGISTRY_HOST:-}" && "$REGISTRY_HOST" =~ ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] ||
+            { echo "invalid or missing REGISTRY_HOST" >&2; exit 1; }
+          [[ "${GITHUB_REPOSITORY:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+            { echo "invalid GITHUB_REPOSITORY" >&2; exit 1; }
+          [[ -n "${VPS_HOST:-}" && "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] ||
+            { echo "invalid or missing VPS_HOST" >&2; exit 1; }
+          [[ -n "${VPS_PORT:-}" && "$VPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$VPS_PORT" -le 65535 ]] ||
+            { echo "invalid or missing VPS_PORT" >&2; exit 1; }
+          [[ -n "${DROPOFF_USER:-}" && "$DROPOFF_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] ||
+            { echo "invalid or missing DROPOFF_USER" >&2; exit 1; }
+          # The variable is shared between repositories and holds a whole known_hosts line, "[<host>]:<port>
+          # <key type> <base64 key>" ("<host> ..." on port 22), so its host part must be this server's. A bare
+          # "<key type> <base64 key>" is accepted too. A web form may add a CR or stray spaces.
+          line=${VPS_HOST_KEY//$'\r'/}
+          line=${line#"${line%%[![:space:]]*}"}
+          line=${line%"${line##*[![:space:]]}"}
+          [[ $line =~ ^((\[[A-Za-z0-9][A-Za-z0-9.-]*\]:[1-9][0-9]{0,4}|[A-Za-z0-9][A-Za-z0-9.-]*)\ )?((ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com)\ [A-Za-z0-9+/]+={0,3})$ ]] ||
+            { echo "VPS_HOST_KEY must be one line: '[<host>]:<port> <key type> <base64 key>', '<host> ...' on port 22, or '<key type> <base64 key>'" >&2; exit 1; }
+          key_host=${BASH_REMATCH[2]}
+          host_key=${BASH_REMATCH[3]}
+          # OpenSSH looks a non-default port up as "[host]:port", so a bare host would never match the pinned key.
+          if [ "$VPS_PORT" = 22 ]; then known_host=$VPS_HOST; else known_host="[$VPS_HOST]:$VPS_PORT"; fi
+          # ssh compares host names without regard to case, so do the same.
+          [[ -z $key_host || ${key_host,,} = "${known_host,,}" ]] ||
+            { echo "VPS_HOST_KEY is for another host or port than VPS_HOST and VPS_PORT" >&2; exit 1; }
+
+          IMAGE="$REGISTRY_HOST/$GITHUB_REPOSITORY"
+
+          TAG=$GITHUB_REF_NAME
+          [[ $TAG =~ ^deploy-$TARGET-[0-9]{8}-[0-9]{4}$ ]] || { echo "unexpected tag name" >&2; exit 1; }
+
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          git init -q "$work/repo"
+          cd "$work/repo"
+          auth=$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \
+            GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "+refs/tags/$TAG:refs/tags/$TAG"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "not an annotated tag" >&2; exit 1; }
+
+          # The whole message (without the signature) must be that one line,
+          # for this IMAGE. Only the digest is taken from it.
+          message=$(git cat-file tag "refs/tags/$TAG" |
+            sed -e '1,/^$/d' -e '/^-----BEGIN SSH SIGNATURE-----$/,$d')
+          prefix="image=$IMAGE@sha256:"
+          digest=${message#"$prefix"}
+          [[ $message == "$prefix"* && $digest =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "the tag message is not image=$IMAGE@sha256:<digest>" >&2; exit 1; }
+
+          printf '%s' "$REGISTRY_TOKEN" |
+            skopeo login --authfile "$work/auth.json" -u "$REGISTRY_USER" --password-stdin "${IMAGE%%/*}"
+          skopeo copy --authfile "$work/auth.json" --preserve-digests --all \
+            "docker://$IMAGE@sha256:$digest" "oci-archive:$work/$TAG.tar"
+          # The drop-off filesystem is small and the server rejects what does not fit; fail here, before the upload.
+          size=$(stat -c %s "$work/$TAG.tar")
+          [ "$size" -lt 2147483648 ] || { echo "the image archive is $size bytes, 2 GB or more" >&2; exit 1; }
+          git bundle create "$work/$TAG.bundle" "refs/tags/$TAG"
+
+          printf '%s\n' "$DROPOFF_SSH_KEY" | tr -d '\r' >"$work/key"
+          printf '%s %s\n' "$known_host" "$host_key" >"$work/known_hosts"
+          # sftp -b stops at the first error, so the bundle (the "complete"
+          # signal) is only sent after the image.
+          cat >"$work/batch" <<EOF
+          put $work/$TAG.tar /$TARGET/$TAG.tar.part
+          rename /$TARGET/$TAG.tar.part /$TARGET/$TAG.tar
+          put $work/$TAG.bundle /$TARGET/$TAG.bundle.part
+          rename /$TARGET/$TAG.bundle.part /$TARGET/$TAG.bundle
+          EOF
+          sftp -F /dev/null -b "$work/batch" -P "$VPS_PORT" -i "$work/key" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$work/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            "${DROPOFF_USER}@${VPS_HOST}"

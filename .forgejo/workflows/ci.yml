@@ -1,0 +1,116 @@
+name: CI
+# Pushes to main are checked by publish-image.yml, which calls this workflow, so main is not listed here: it
+# would run twice. Forgejo ignores .github/workflows once this folder exists, and GitHub ignores this one.
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main, dev, 'epic/**']
+  workflow_call:
+jobs:
+  check:
+    runs-on: docker
+    container:
+      image: node:26-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+  e2e:
+    runs-on: docker
+    container:
+      image: node:26-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      # Job containers cannot reach `services:` by name on this runner (host network), so PostgreSQL 16 is
+      # installed in the job container itself. Debian bookworm only ships 15; the PGDG repository has 16.
+      - name: Install PostgreSQL 16
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends postgresql-common ca-certificates
+          /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          apt-get install -y --no-install-recommends postgresql-16
+      # The job shares the host network, so the cluster is on a port nothing else is likely to use, and the test
+      # role gets a random password: a well-known one would let any other job on that host log in as a
+      # superuser. Logging in over TCP with that password also proves the server answering is this cluster and
+      # not another PostgreSQL that happens to listen on the port. The role is a superuser, like the
+      # POSTGRES_USER of the container GitHub CI uses, so both CIs run the same tests.
+      - name: Start PostgreSQL and create the test role and database
+        run: |
+          set -eu
+          port=54329
+          pg_conftool 16 main set port "$port"
+          # restart, not start: the package may or may not have started the cluster already, and either way it
+          # must come up on the new port. A cluster that cannot start fails the step.
+          pg_ctlcluster 16 main restart
+          password=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::add-mask::$password"
+          export PGPORT=$port TEST_DB_PASSWORD="$password"
+          # The socket file only exists for the cluster started above.
+          for _ in $(seq 1 30); do
+            pg_isready -h /var/run/postgresql && break
+            sleep 1
+          done
+          pg_isready -h /var/run/postgresql
+          runuser -u postgres -- psql -v ON_ERROR_STOP=1 -h /var/run/postgresql <<'SQL'
+          \getenv pw TEST_DB_PASSWORD
+          CREATE ROLE gearflow LOGIN SUPERUSER PASSWORD :'pw';
+          CREATE DATABASE gearflow_test OWNER gearflow;
+          SQL
+          PGPASSWORD=$password psql -h 127.0.0.1 -U gearflow -d gearflow_test -tAc 'SELECT 1' >/dev/null
+          echo "TEST_DATABASE_URL=postgresql://gearflow:${password}@127.0.0.1:${port}/gearflow_test" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+      - run: npm run test:e2e
+  image:
+    # Builds the image without pushing it and fails if it would ship .env* or .git files. The runner has no
+    # Docker daemon for jobs, so kaniko builds it unprivileged. kaniko has no git or node, so it clones the exact
+    # commit itself (actions/checkout cannot run here) and wipes its own root filesystem between stages, which
+    # is why the clone and the output live under /kaniko.
+    runs-on: docker
+    container:
+      image: ghcr.io/osscontainertools/kaniko:v1.29.3-debug@sha256:b9229ece04c20943b9e18b01d7d9872ad65dcc633681a5109022f65b545c02a9
+    steps:
+      # The token below is not read-only on Forgejo 17.0.3 and `permissions:` does not restrict it, so the Dockerfile's
+      # `npm ci` (root, same container) could read it; branch and tag protection in Forgejo bounds the damage (ADR 38).
+      - name: Build the image into an OCI layout
+        shell: sh
+        env:
+          GIT_USERNAME: x-access-token
+          GIT_PASSWORD: ${{ github.token }}
+        run: |
+          set -eu
+          # The commit, not the ref: a pull request commit may only exist under refs/pull/N/head, and the ref
+          # may have moved on by the time the job starts.
+          /kaniko/executor \
+            --context "git://${GITHUB_SERVER_URL#*://}/$GITHUB_REPOSITORY.git#$GITHUB_REF#$GITHUB_SHA" \
+            --dockerfile Dockerfile \
+            --custom-platform linux/amd64 \
+            --image-format oci \
+            --build-arg "GIT_COMMIT=$GITHUB_SHA" \
+            --destination gearflow-api:ci \
+            --no-push \
+            --oci-layout-path /kaniko/layout
+      # Another step on purpose: after the last stage the container's / is the built image (Alpine), so the
+      # kaniko image's busybox is gone and the shell and tools come from the new root.
+      - name: Check the image contents
+        shell: /bin/sh -e {0}
+        run: |
+          export PATH=/usr/local/bin:/usr/bin:/bin:/kaniko
+          /bin/sh /kaniko/buildcontext/scripts/check-image-contents.sh --from-oci-layout /kaniko/layout
+      # The node left in /usr/local/bin by the built image runs this action. Only the commit of a push to main
+      # is published (this workflow only reaches main through publish-image.yml); the layout is handed over as
+      # is so that the published bytes are the ones checked here. The event name is not tested: the runner did
+      # not report `push` inside the called workflow, the ref does tell the cases apart.
+      - name: Hand the layout to the publish job
+        if: github.ref == 'refs/heads/main'
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: image-layout
+          path: /kaniko/layout
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
