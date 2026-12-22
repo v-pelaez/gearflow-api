@@ -44,12 +44,21 @@ jobs:
             { echo "invalid or missing VPS_PORT" >&2; exit 1; }
           [[ -n "${DROPOFF_USER:-}" && "$DROPOFF_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] ||
             { echo "invalid or missing DROPOFF_USER" >&2; exit 1; }
-          # A variable edited in a web form may carry a CR or stray spaces.
-          host_key=${VPS_HOST_KEY//$'\r'/}
-          host_key=${host_key#"${host_key%%[![:space:]]*}"}
-          host_key=${host_key%"${host_key##*[![:space:]]}"}
-          [[ $host_key =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com)\ [A-Za-z0-9+/]+={0,3}$ ]] ||
-            { echo "VPS_HOST_KEY must be '<key type> <base64 key>' only" >&2; exit 1; }
+          # The variable is shared between repositories and holds a whole known_hosts line, "[<host>]:<port>
+          # <key type> <base64 key>" ("<host> ..." on port 22), so its host part must be this server's. A bare
+          # "<key type> <base64 key>" is accepted too. A web form may add a CR or stray spaces.
+          line=${VPS_HOST_KEY//$'\r'/}
+          line=${line#"${line%%[![:space:]]*}"}
+          line=${line%"${line##*[![:space:]]}"}
+          [[ $line =~ ^((\[[A-Za-z0-9][A-Za-z0-9.-]*\]:[1-9][0-9]{0,4}|[A-Za-z0-9][A-Za-z0-9.-]*)\ )?((ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com)\ [A-Za-z0-9+/]+={0,3})$ ]] ||
+            { echo "VPS_HOST_KEY must be one line: '[<host>]:<port> <key type> <base64 key>', '<host> ...' on port 22, or '<key type> <base64 key>'" >&2; exit 1; }
+          key_host=${BASH_REMATCH[2]}
+          host_key=${BASH_REMATCH[3]}
+          # OpenSSH looks a non-default port up as "[host]:port", so a bare host would never match the pinned key.
+          if [ "$VPS_PORT" = 22 ]; then known_host=$VPS_HOST; else known_host="[$VPS_HOST]:$VPS_PORT"; fi
+          # ssh compares host names without regard to case, so do the same.
+          [[ -z $key_host || ${key_host,,} = "${known_host,,}" ]] ||
+            { echo "VPS_HOST_KEY is for another host or port than VPS_HOST and VPS_PORT" >&2; exit 1; }
 
           IMAGE="$REGISTRY_HOST/$GITHUB_REPOSITORY"
 
@@ -87,8 +96,6 @@ jobs:
           git bundle create "$work/$TAG.bundle" "refs/tags/$TAG"
 
           printf '%s\n' "$DROPOFF_SSH_KEY" | tr -d '\r' >"$work/key"
-          # OpenSSH looks a non-default port up as "[host]:port", so a bare host would never match the pinned key.
-          if [ "$VPS_PORT" = 22 ]; then known_host=$VPS_HOST; else known_host="[$VPS_HOST]:$VPS_PORT"; fi
           printf '%s %s\n' "$known_host" "$host_key" >"$work/known_hosts"
           # sftp -b stops at the first error, so the bundle (the "complete"
           # signal) is only sent after the image.
