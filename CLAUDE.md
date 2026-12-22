@@ -26,7 +26,7 @@ anti double-booking. Portfolio demo. Scope and design decisions are documented i
 - E2E tests: `npm run test:e2e` (needs the test DB: `docker compose -f docker-compose.test.yml up -d`, Postgres on port 5433; `TEST_DATABASE_URL` overrides; migrations are applied automatically by the Vitest globalSetup; Vitest handles ESM natively, which NestJS 12 requires, and `unplugin-swc` emits the decorator metadata Nest DI needs)
 - Swagger plugin metadata: `npm run swagger:metadata` writes the git-ignored `src/metadata.ts` (loaded by `src/swagger.ts`); the `pre*` scripts of `lint`, `build`, `test`, `test:e2e` and `start:dev` run it, so never edit or commit it. DTOs rely on the plugin: describe fields with JSDoc and keep `@ApiProperty` only for what types cannot express (examples, formats, enums, non-exported classes).
 - **Check command (full):** `npm run lint && npm run build && npm test && npm run test:e2e`
-- Pre-push: the full check command above (CI runs the same on GitHub Actions).
+- Pre-push: the full check command above (CI runs the same on Forgejo Actions).
 
 ## Ticket worktrees
 Each ticket worktree needs its own `npm ci`, its own `.env` (copy `.env.example`), and a separate test database
@@ -34,4 +34,5 @@ name or port so parallel tickets don't clash (e.g. set `DATABASE_URL` to a ticke
 
 ## Git workflow
 - `main`: released only. `dev`: integration. `epic/<slug>`: epic branch. `ticket/<slug>`: ticket branches.
-- Pull requests are on **GitHub** (`origin`), base `dev`. CI: GitHub Actions `ci.yml`.
+- Pull requests are on **Forgejo** (`origin`), base `dev`. CI: Forgejo Actions `.forgejo/workflows/ci.yml`.
+- GitHub (`github`) is a mirror that Forgejo overwrites: never push or merge there.

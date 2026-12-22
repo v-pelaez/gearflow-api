@@ -254,7 +254,8 @@ Never use the example secrets outside local development.
 | `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
 | `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
 | `GIT_COMMIT`          | no (`unknown`)   | Build commit in the 200 `GET /health` body; set by the image build, leave unset locally |
-| `LOG_LEVEL`, `PORT`, `JWT_*_EXPIRES_IN` | no | See `.env.example`                                                               |
+| `JWT_*_EXPIRES_IN`    | no (`15m`, `7d`) | Access and refresh token lifetimes (`JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`)   |
+| `LOG_LEVEL`, `PORT`   | no               | See `.env.example`                                                                       |
 
 Two variables take structured values, and both refuse unsafe input at startup:
 

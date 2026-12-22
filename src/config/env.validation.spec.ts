@@ -22,6 +22,25 @@ describe('validateEnv', () => {
     expect(env.GIT_COMMIT).toBe('unknown');
   });
 
+  it('defaults the JWT expiry times when they are missing', () => {
+    const rest = { ...valid };
+    delete rest['JWT_ACCESS_EXPIRES_IN'];
+    delete rest['JWT_REFRESH_EXPIRES_IN'];
+    const env = validateEnv(rest);
+    expect(env.JWT_ACCESS_EXPIRES_IN).toBe('15m');
+    expect(env.JWT_REFRESH_EXPIRES_IN).toBe('7d');
+  });
+
+  it('keeps explicit JWT expiry times', () => {
+    const env = validateEnv({
+      ...valid,
+      JWT_ACCESS_EXPIRES_IN: '5m',
+      JWT_REFRESH_EXPIRES_IN: '30d',
+    });
+    expect(env.JWT_ACCESS_EXPIRES_IN).toBe('5m');
+    expect(env.JWT_REFRESH_EXPIRES_IN).toBe('30d');
+  });
+
   it('trims GIT_COMMIT and falls back to unknown when it is blank', () => {
     expect(validateEnv({ ...valid, GIT_COMMIT: ' abc123 ' }).GIT_COMMIT).toBe('abc123');
     expect(validateEnv({ ...valid, GIT_COMMIT: '   ' }).GIT_COMMIT).toBe('unknown');
@@ -47,7 +66,9 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, LOG_LEVEL: 'loud' })).toThrow('LOG_LEVEL');
   });
 
-  it.each(Object.keys(valid).filter((k) => k !== 'NODE_ENV' && k !== 'PORT'))(
+  const defaulted = ['NODE_ENV', 'PORT', 'JWT_ACCESS_EXPIRES_IN', 'JWT_REFRESH_EXPIRES_IN'];
+
+  it.each(Object.keys(valid).filter((k) => !defaulted.includes(k)))(
     'throws naming %s when it is missing',
     (name) => {
       const { [name]: _removed, ...rest } = valid;
