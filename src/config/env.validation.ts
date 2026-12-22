@@ -108,9 +108,9 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: z.string().min(1),
     JWT_ACCESS_SECRET: z.string().min(32),
-    JWT_ACCESS_EXPIRES_IN: z.string().min(1),
+    JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
     JWT_REFRESH_SECRET: z.string().min(32),
-    JWT_REFRESH_EXPIRES_IN: z.string().min(1),
+    JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
     CORS_ORIGIN: corsOrigin,
     TRUST_PROXY: trustProxy,
     LOG_LEVEL: z
