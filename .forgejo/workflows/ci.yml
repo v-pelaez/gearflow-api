@@ -83,6 +83,7 @@ jobs:
           GIT_PASSWORD: ${{ github.token }}
         run: |
           set -eu
+          echo "umask of the step: $(umask)"
           # The commit, not the ref: a pull request commit may only exist under refs/pull/N/head, and the ref
           # may have moved on by the time the job starts.
           /kaniko/executor \
