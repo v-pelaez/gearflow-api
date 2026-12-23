@@ -140,7 +140,8 @@ grep -Eq "^[^ ]+$app_entry" "$verbose" || fail "no /app modes found in the listi
 # The ninth character is the write bit of "others". Symbolic links are left out: their mode is always rwxrwxrwx
 # and is never used.
 writable="$workdir/writable.txt"
-grep -E "^[^l ].{7}w[^ ]*$app_entry" "$verbose" >"$writable" || [ "$?" -eq 1 ] || fail "the modes under /app cannot be scanned"
+grep -E "^[^l ].{7}w[^ ]*$app_entry" "$verbose" >"$writable" || [ "$?" -eq 1 ] \
+  || fail "the modes under /app cannot be scanned"
 
 if [ -s "$writable" ]; then
   echo "ERROR: $(wc -l <"$writable" | tr -d ' ') entries under /app are writable by any user; the first ones:" >&2
