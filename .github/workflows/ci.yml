@@ -48,7 +48,8 @@ jobs:
       - run: DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
       - run: npm run test:e2e
   image:
-    # Builds the image without pushing it and fails if it would ship .env* or .git files.
+    # Builds the image without pushing it and fails if it would ship .env* or .git files, or
+    # anything under /app writable by any user.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

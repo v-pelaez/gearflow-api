@@ -66,10 +66,10 @@ jobs:
       - run: DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
       - run: npm run test:e2e
   image:
-    # Builds the image without pushing it and fails if it would ship .env* or .git files. The runner has no
-    # Docker daemon for jobs, so kaniko builds it unprivileged. kaniko has no git or node, so it clones the exact
-    # commit itself (actions/checkout cannot run here) and wipes its own root filesystem between stages, which
-    # is why the clone and the output live under /kaniko.
+    # Builds the image without pushing it and fails if it would ship .env* or .git files, or anything under /app
+    # writable by any user. The runner has no Docker daemon for jobs, so kaniko builds it unprivileged. kaniko has
+    # no git or node, so it clones the exact commit itself (actions/checkout cannot run here) and wipes its own root
+    # filesystem between stages, which is why the clone and the output live under /kaniko.
     runs-on: docker
     container:
       image: ghcr.io/osscontainertools/kaniko:v1.29.3-debug@sha256:b9229ece04c20943b9e18b01d7d9872ad65dcc633681a5109022f65b545c02a9

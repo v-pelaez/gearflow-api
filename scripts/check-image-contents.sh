@@ -6,9 +6,10 @@
 #        scripts/check-image-contents.sh --from-listing <file>   (tar-style listing, one path per line)
 #        scripts/check-image-contents.sh --from-oci-layout <dir> (OCI image layout directory; needs no Docker)
 #
-# Scope of the secrets check: only /app, and not /app/node_modules. Dependencies legitimately ship files such as .gitignore,
-# .github folders or .env.example samples, so scanning them would fail on every build; the risk this guards
-# against is our own COPY steps (or a loosened .dockerignore) pulling a .env file or the .git folder into the image.
+# Scope of the secrets check: only /app, and not /app/node_modules. Dependencies legitimately ship files such as
+# .gitignore, .github folders or .env.example samples, so scanning them would fail on every build; the risk this
+# guards against is our own COPY steps (or a loosened .dockerignore) pulling a .env file or the .git folder into
+# the image.
 #
 # The OCI layout mode lists every layer, not the merged filesystem: a file that a later layer deletes still ships
 # inside the earlier layer's blob, so anyone pulling the image can read it.
@@ -20,7 +21,7 @@
 # Keep this file POSIX sh compatible (no arrays, no [[ ]]): the OCI layout mode also runs under busybox sh in the
 # kaniko build container, which has no bash.
 set -eu
-# Not every sh has pipefail; where it exists a failing `docker export` must not be hidden by the pipe.
+# Not every sh has pipefail; where it exists, a failure early in a pipe must not be hidden by the last command.
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 
 if [ "$#" -lt 1 ]; then
@@ -47,8 +48,8 @@ digests_of() {
   tr -d ' \t\r\n' <"$1" | grep -Eo '"digest":"sha256:[0-9a-f]{64}"' | sed 's/^"digest":"sha256://; s/"$//'
 }
 
-# Adds the paths of one layer blob to $1, and its `tar -v` lines (which carry the modes) to $verbose. Paths are written without "./" or leading "/" so that they compare
-# equal to what `tar -t` prints for `docker export`.
+# Adds the paths of one layer blob to $1, and its `tar -v` lines (which carry the modes) to $verbose. Paths in $1
+# are written without "./" or leading "/" so that they compare equal to what `tar -t` prints for `docker export`.
 list_layer() {
   blob="$2"
   [ -f "$blob" ] || fail "layer blob $blob is missing from the layout"
@@ -92,7 +93,7 @@ case "$1" in
     ;;
   *)
     # `docker create` does not start the container, so nothing of the image runs. The export is written to a file
-    # first: piping it straight into grep -q could end the pipe early and fail the script through pipefail.
+    # because it is listed twice.
     container="$(docker create "$1")"
     docker export "$container" >"$workdir/export.tar"
     tar -tf "$workdir/export.tar" >"$listing"
@@ -139,7 +140,7 @@ grep -Eq "^[^ ]+$app_entry" "$verbose" || fail "no /app modes found in the listi
 # The ninth character is the write bit of "others". Symbolic links are left out: their mode is always rwxrwxrwx
 # and is never used.
 writable="$workdir/writable.txt"
-grep -E "^[^l ].{7}w[^ ]*$app_entry" "$verbose" >"$writable" || true
+grep -E "^[^l ].{7}w[^ ]*$app_entry" "$verbose" >"$writable" || [ "$?" -eq 1 ] || fail "the modes under /app cannot be scanned"
 
 if [ -s "$writable" ]; then
   echo "ERROR: $(wc -l <"$writable" | tr -d ' ') entries under /app are writable by any user; the first ones:" >&2
