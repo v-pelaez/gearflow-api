@@ -83,7 +83,9 @@ jobs:
           GIT_PASSWORD: ${{ github.token }}
         run: |
           set -eu
-          echo "umask of the step: $(umask)"
+          # This runner starts steps with umask 000, and kaniko hands its umask on to every RUN, so node_modules
+          # and dist would be writable by any user of the image. The contents check below fails if that returns.
+          umask 022
           # The commit, not the ref: a pull request commit may only exist under refs/pull/N/head, and the ref
           # may have moved on by the time the job starts.
           /kaniko/executor \
