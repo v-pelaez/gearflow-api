@@ -227,6 +227,89 @@ describe('Demo mode (enabled)', () => {
   });
 });
 
+// Obviously fake: the real id only ever lives in the server's environment.
+const FAKE_WEBSITE_ID = '00000000-0000-4000-8000-000000000000';
+const UMAMI_ORIGIN = 'https://stats.vpelaez.com';
+const SCRIPT_TAG = `<script defer src="${UMAMI_ORIGIN}/script.js" data-website-id="${FAKE_WEBSITE_ID}"></script>`;
+const PAGE_URLS = ['/demo', '/demo/', '/demo/index.html', '/demo?ref=x', '/DEMO'];
+
+function directives(header: string | undefined): Record<string, string> {
+  return Object.fromEntries(
+    (header ?? '').split(';').map((part) => {
+      const [name = '', ...values] = part.trim().split(' ');
+      return [name, values.join(' ')];
+    }),
+  );
+}
+
+describe.each([
+  { name: 'production with a website id', env: 'production', id: FAKE_WEBSITE_ID, on: true },
+  { name: 'production without a website id', env: 'production', id: '', on: false },
+  { name: 'a website id outside production', env: 'development', id: FAKE_WEBSITE_ID, on: false },
+])('Demo analytics: $name', ({ env, id, on }) => {
+  let app: NestExpressApplication;
+  let baseline: string;
+
+  const http = () => request(app.getHttpServer());
+
+  beforeAll(async () => {
+    vi.stubEnv('NODE_ENV', env);
+    vi.stubEnv('UMAMI_WEBSITE_ID', id);
+    vi.resetModules();
+    ({ app } = await loadApp(true));
+    baseline = (await http().get(`${API}/health`)).headers['content-security-policy'] as string;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(PAGE_URLS)('serves %s with the matching script tag and CSP', async (url) => {
+    const res = await http().get(url);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('src="/demo/app.js"');
+    const csp = res.headers['content-security-policy'] as string;
+    if (on) {
+      expect(res.text).toContain(SCRIPT_TAG);
+      expect(directives(csp)).toEqual({
+        ...directives(baseline),
+        'script-src': `'self' ${UMAMI_ORIGIN}`,
+        'connect-src': `'self' ${UMAMI_ORIGIN}`,
+      });
+    } else {
+      expect(res.text).not.toContain(UMAMI_ORIGIN);
+      expect(res.text).not.toContain('data-website-id');
+      expect(csp).toBe(baseline);
+    }
+  });
+
+  it('never serves the page under another spelling', async () => {
+    expect((await http().get('/demo/%69ndex.html')).status).toBe(404);
+  });
+
+  it('leaves the policy of every other route unchanged', async () => {
+    expect(baseline).toContain("script-src 'self';");
+    expect(baseline).not.toContain(UMAMI_ORIGIN);
+    for (const url of ['/demo/app.js', '/demo/styles.css']) {
+      const res = await http().get(url);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-security-policy']).toBe(baseline);
+    }
+    const docs = await http().get('/api/docs');
+    expect(docs.status).toBe(200);
+    const csp = (docs.headers['content-security-policy'] as string).replace(
+      /'nonce-[^']+'/,
+      "'nonce'",
+    );
+    expect(directives(csp)).toEqual({
+      ...directives(baseline),
+      'script-src': "'self' 'nonce'",
+    });
+  });
+});
+
 describe('Demo mode (disabled)', () => {
   let app: NestExpressApplication;
 
