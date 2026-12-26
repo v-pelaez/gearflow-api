@@ -70,7 +70,7 @@ export async function setupSwagger(app: INestApplication): Promise<void> {
   );
 
   // Scalar boots from an inline script, so this one route gets a per-request nonce on top of
-  // helmet's default CSP; every other route keeps the unmodified global policy.
+  // helmet's default CSP; the global policy itself stays unmodified.
   const docsCsp = helmet.contentSecurityPolicy({
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),

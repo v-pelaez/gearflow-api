@@ -90,6 +90,23 @@ describe('validateEnv', () => {
     );
   });
 
+  describe('UMAMI_WEBSITE_ID', () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+
+    it('accepts a UUID', () => {
+      expect(validateEnv({ ...valid, UMAMI_WEBSITE_ID: id }).UMAMI_WEBSITE_ID).toBe(id);
+    });
+
+    it('is off when unset or empty', () => {
+      expect(validateEnv(valid).UMAMI_WEBSITE_ID).toBeUndefined();
+      expect(validateEnv({ ...valid, UMAMI_WEBSITE_ID: '' }).UMAMI_WEBSITE_ID).toBeUndefined();
+    });
+
+    it.each(['not-a-uuid', '   ', `${id}"><script>`])('rejects %j naming the variable', (value) => {
+      expect(() => validateEnv({ ...valid, UMAMI_WEBSITE_ID: value })).toThrow('UMAMI_WEBSITE_ID');
+    });
+  });
+
   describe('CORS_ORIGIN', () => {
     const cors = (value: string) => validateEnv({ ...valid, CORS_ORIGIN: value }).CORS_ORIGIN;
 

@@ -127,6 +127,8 @@ const envSchema = z
       .transform((v) => (v === '' ? 'unknown' : v)),
     DEMO_MODE: booleanString,
     DEMO_RESET_TOKEN: z.string().min(1).optional(),
+    // Optional: analytics stays off until the site has been registered in Umami.
+    UMAMI_WEBSITE_ID: z.uuid().optional(),
   })
   .refine((env) => !env.DEMO_MODE || env.DEMO_RESET_TOKEN !== undefined, {
     path: ['DEMO_RESET_TOKEN'],
