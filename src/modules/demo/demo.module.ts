@@ -52,7 +52,7 @@ export class DemoModule implements NestModule {
     });
   }
 
-  // Analytics is production-only so that local runs and tests never count as visits.
+  // The production check alone does not exclude local Compose runs: set the id only on the public server.
   private pageHandler(file: string): RequestHandler {
     const websiteId = this.config.get('UMAMI_WEBSITE_ID');
     if (this.config.get('NODE_ENV') !== 'production' || !websiteId) {

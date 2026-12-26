@@ -253,7 +253,7 @@ Never use the example secrets outside local development.
 | `WEB_CHANNEL_API_KEY` | yes              | Shared secret sent as `X-Api-Key` on `POST /web-orders` (min 32 chars)                   |
 | `DEMO_MODE`           | no (`false`)     | Seeds demo data, enables `/demo` and `POST /demo/reset`                                  |
 | `DEMO_RESET_TOKEN`    | with `DEMO_MODE` | Value of `X-Demo-Reset-Token`                                                            |
-| `UMAMI_WEBSITE_ID`    | no (unset)       | Umami website UUID; adds analytics to `/demo` in production only                         |
+| `UMAMI_WEBSITE_ID`    | no (unset)       | Umami website UUID; `/demo` analytics in production, set on the public server only       |
 | `GIT_COMMIT`          | no (`unknown`)   | Build commit in the 200 `GET /health` body; set by the image build, leave unset locally |
 | `JWT_*_EXPIRES_IN`    | no (`15m`, `7d`) | Access and refresh token lifetimes (`JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`)   |
 | `LOG_LEVEL`, `PORT`   | no               | See `.env.example`                                                                       |
