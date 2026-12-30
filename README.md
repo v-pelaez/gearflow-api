@@ -276,6 +276,8 @@ npm run test:e2e                           # e2e tests (migrations applied autom
 Set `TEST_DATABASE_URL` to use another database. The full check, also run by CI, is
 `npm run lint && npm run build && npm test && npm run test:e2e`.
 
+Primary CI, container image publishing and release delivery run on Forgejo (`.forgejo/workflows/`, see [ADR 0038](docs/adr/0038-forgejo-workflows-with-kaniko.md)). GitHub is strictly a mirror that runs CI checks only (`.github/workflows/ci.yml`) and no longer publishes or attests GHCR images.
+
 Tests run on Vitest instead of Jest: NestJS 12 is ESM-only, which Vitest handles natively (Jest needed
 `--experimental-vm-modules`). Vitest's default compiler (esbuild) does not emit decorator metadata, which Nest
 dependency injection needs, so `unplugin-swc` compiles the TypeScript. E2E files run serially against real
@@ -325,7 +327,7 @@ Each decision is recorded as an ADR in [docs/adr](docs/adr/README.md).
 - Jest with e2e against real PostgreSQL (superseded): [0034](docs/adr/0034-jest-with-real-postgres.md).
 - Vitest with SWC and Swagger plugin metadata: [0035](docs/adr/0035-vitest-with-swc-and-swagger-plugin-metadata.md).
 - ADRs instead of tracker references: [0036](docs/adr/0036-adrs-instead-of-tracker-references.md).
-- Image publishing, provenance and the no-secrets-in-image check: [0037](docs/adr/0037-signed-image-published-from-ci-pulled-by-the-server.md).
+- Signed-digest deployment, build commit in health and no-secrets-in-image check (GHCR publishing retired; partially superseded by [0038](docs/adr/0038-forgejo-workflows-with-kaniko.md)): [0037](docs/adr/0037-signed-image-published-from-ci-pulled-by-the-server.md).
 - Forgejo workflows (kaniko build, publish from the checked layout, drop-off delivery): [0038](docs/adr/0038-forgejo-workflows-with-kaniko.md).
 
 Known limitations:
