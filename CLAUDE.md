@@ -35,4 +35,4 @@ name or port so parallel tickets don't clash (e.g. set `DATABASE_URL` to a ticke
 ## Git workflow
 - `main`: released only. `dev`: integration. `epic/<slug>`: epic branch. `ticket/<slug>`: ticket branches.
 - Pull requests are on **Forgejo** (`origin`), base `dev`. CI: Forgejo Actions `.forgejo/workflows/ci.yml`.
-- GitHub (`github`) is a mirror that Forgejo overwrites: never push or merge there.
+- GitHub (`github`) is strictly a mirror that Forgejo overwrites (runs `.github/workflows/ci.yml` checks only; no image publishing): never push or merge there.
