@@ -41,5 +41,5 @@ Superseded records stay in place and link to their replacement.
 | 0034 | [Jest with unit tests beside the code and e2e tests against real PostgreSQL](0034-jest-with-real-postgres.md) | Superseded by [0035](0035-vitest-with-swc-and-swagger-plugin-metadata.md) |
 | 0035 | [Vitest with unplugin-swc, and the Swagger plugin through generated metadata](0035-vitest-with-swc-and-swagger-plugin-metadata.md) | Accepted |
 | 0036 | [Decisions live in the repository as ADRs, not in a private tracker](0036-adrs-instead-of-tracker-references.md) | Accepted |
-| 0037 | [CI publishes an attested image; the server pulls it by an owner-signed digest](0037-signed-image-published-from-ci-pulled-by-the-server.md) | Accepted |
+| 0037 | [CI publishes an attested image; the server pulls it by an owner-signed digest](0037-signed-image-published-from-ci-pulled-by-the-server.md) | Partially superseded by [0038](0038-forgejo-workflows-with-kaniko.md) |
 | 0038 | [Forgejo workflows: unprivileged image build, one image built once, delivery by drop-off](0038-forgejo-workflows-with-kaniko.md) | Accepted |
