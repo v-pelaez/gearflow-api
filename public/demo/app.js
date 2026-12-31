@@ -116,6 +116,18 @@ async function login() {
   state.token = res.body.accessToken;
 }
 
+// ---- Analytics ----
+
+// Umami is only there where the server injects it, and it may be blocked or broken: measuring must
+// never get in the way of the page, so nothing is awaited and every failure is ignored.
+function track(name) {
+  try {
+    Promise.resolve(window.umami?.track(name)).catch(() => {});
+  } catch {
+    // Ignored for the same reason.
+  }
+}
+
 // ---- Timeline ----
 
 function dayClasses(bookings, today) {
@@ -454,7 +466,14 @@ async function init() {
   els.dates.textContent = `${fmt(addDays(today, RACE_START_OFFSET))} \u2192 ${fmt(addDays(today, RACE_END_OFFSET))}`;
   els.dec.addEventListener('click', () => setN(state.n - 1));
   els.inc.addEventListener('click', () => setN(state.n + 1));
-  els.fire.addEventListener('click', fire);
+  els.fire.addEventListener('click', () => {
+    track('demo-fire');
+    fire();
+  });
+  // Not data-umami-event: with it, Umami cancels a same-tab click and navigates by itself.
+  for (const link of document.querySelectorAll('a[href="/api/docs"]')) {
+    link.addEventListener('click', () => track('api-docs-click'));
+  }
   renderControls();
   showEmpty();
   try {
